@@ -24,7 +24,7 @@ async function launch(a) { try { return await chromium.launch({ channel: 'chromi
   const p = await b.newPage({ viewport: { width: 1080, height: 1920 }, deviceScaleFactor: 1 });
   p.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') console.log('  page:', m.text()); });
   p.on('pageerror', e => console.log('  page error:', e.message));
-  await p.goto('file://' + path.join(__dirname, 'reel.html') + '?story=' + STORY, { waitUntil: 'load' });
+  await p.goto('file://' + path.join(__dirname, args.page || 'reel.html') + '?story=' + STORY, { waitUntil: 'load' });
   await p.evaluate(() => window.READY);
   const S = await p.evaluate(() => window.STORY);
   const painted = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -55,9 +55,11 @@ async function launch(a) { try { return await chromium.launch({ channel: 'chromi
 
   // Audio: music trimmed from its offset with fades, plus each sound effect at its cue time.
   const A = path.join(__dirname, 'assets', 'audio'); const m = S.music; const dur = T1 - T0;
-  const inputs = ['-i', silent, '-ss', String(m.offset + T0), '-t', String(dur), '-i', path.join(A, m.file)];
+  // music.at: the video time the music comes in (silence before it, sound effects only)
+  const at = m.at || 0, lead = Math.max(0, at - T0);
+  const inputs = ['-i', silent, '-ss', String(m.offset + Math.max(0, T0 - at)), '-t', String(dur), '-i', path.join(A, m.file)];
   const cues = (S.cues || []).filter(c => c[0] >= T0 && c[0] < T1 && !args.nosfx);
-  const filt = [`[1:a]volume=${m.gain || 1},afade=t=in:st=0:d=${T0 ? 0.05 : (m.fadeIn || 0.3)},afade=t=out:st=${Math.max(0, dur - (m.fadeOut || 1.5))}:d=${m.fadeOut || 1.5}[mu]`];
+  const filt = [`[1:a]volume=${m.gain || 1},afade=t=in:st=0:d=${T0 > at ? 0.05 : (m.fadeIn || 0.3)},adelay=${Math.round(lead * 1000)}|${Math.round(lead * 1000)},apad,atrim=0:${dur},afade=t=out:st=${Math.max(0, dur - (m.fadeOut || 1.5))}:d=${m.fadeOut || 1.5}[mu]`];
   cues.forEach((c, k) => { inputs.push('-i', path.join(A, 'sfx_' + c[1] + '.mp3'));
     const ms = Math.round((c[0] - T0) * 1000); filt.push(`[${k + 2}:a]${c[3] ? `atrim=0:${c[3]},afade=t=out:st=${Math.max(0, c[3] - .15).toFixed(3)}:d=0.15,` : ''}volume=${c[2] || 0.5},adelay=${ms}|${ms}[s${k}]`); });
   filt.push(`[mu]${cues.map((c, k) => `[s${k}]`).join('')}amix=inputs=${cues.length + 1}:normalize=0:duration=first,alimiter=limit=0.95[a]`);
