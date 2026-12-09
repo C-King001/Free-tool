@@ -27,6 +27,7 @@ async function launch(a) { try { return await chromium.launch({ channel: 'chromi
   await p.goto('file://' + path.join(__dirname, args.page || 'reel.html') + '?story=' + STORY, { waitUntil: 'load' });
   await p.evaluate(() => window.READY);
   const S = await p.evaluate(() => window.STORY);
+  if (S.height && S.height !== 1920) { await p.setViewportSize({ width: 1080, height: S.height }); await p.evaluate(() => window.R(0)); }
   const painted = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
 
