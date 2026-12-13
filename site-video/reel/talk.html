@@ -1,0 +1,186 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Talk overlay</title>
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@500;600;700;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* Overlay layer for "Rebuilding, Ep. 01" (transparent; composited over the cut talking-head video). Drawn by R(t). */
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1080px;height:1920px;overflow:hidden;background:transparent}
+#stage{position:absolute;inset:0;overflow:hidden;font-family:Inter,sans-serif;color:#fff}
+.ab{position:absolute;left:0;top:0;transform-origin:50% 50%}
+.k{font-family:'Archivo Black',sans-serif;text-transform:uppercase;line-height:.98;letter-spacing:-.005em}
+.stroke{-webkit-text-stroke:14px #0B0B0C;paint-order:stroke fill}
+.chip{display:inline-flex;align-items:center;gap:14px;border-radius:999px;font:800 38px Inter;letter-spacing:-.01em;padding:18px 30px;white-space:nowrap;box-shadow:0 10px 30px rgba(0,0,0,.28)}
+.cut{position:absolute;inset:0;display:none;overflow:hidden}
+.card{position:absolute;background:#fff;border-radius:34px;box-shadow:0 30px 80px rgba(0,0,0,.35);overflow:hidden;color:#111}
+.phone{position:absolute;left:0;top:0;background:#0b0b0d;box-shadow:0 0 0 2px #2b2c31 inset,0 40px 90px rgba(0,0,0,.45)}
+.phone .scr{position:absolute;overflow:hidden;background:#fff}
+.phone .scr img{position:absolute;left:0;top:0;width:100%}
+.phone .isl{position:absolute;left:50%;background:#000;border-radius:99px;transform:translateX(-50%);z-index:5}
+.mono{font-family:'JetBrains Mono',monospace}
+</style></head><body><div id="stage"></div>
+<script>
+const W = 1080, H = 1920, stage = document.getElementById('stage');
+const cl = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), pr = (t, a, b) => cl((t - a) / (b - a)), lerp = (a, b, p) => a + (b - a) * p;
+const oE = p => p >= 1 ? 1 : 1 - Math.pow(2, -10 * p), iC = p => p * p * p, ioC = p => p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+const oB = (p, s = 1.6) => 1 + (s + 1) * Math.pow(p - 1, 3) + s * Math.pow(p - 1, 2);
+const E = (t, a, b, e = oE) => e(pr(t, a, b));
+function el(tag, cls, parent, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; (parent || stage).appendChild(e); return e; }
+function css(e, o) { Object.assign(e.style, o); return e; }
+function tf(e, { x = 0, y = 0, s = 1, r = 0, o } = {}) { e.style.transform = `translate(${x}px,${y}px) rotate(${r}deg) scale(${s})`; if (o != null) e.style.opacity = o; }
+const Y = '#FFD84D', LIME = '#C8FF4A', INK = '#0B0B0C', BLUE = '#2F6BFF';
+// pop in at a, out at b (scale + fade)
+function pop(e, t, a, b, base = {}) { const i = pr(t, a, a + .35), o = pr(t, b - .2, b); const on = t >= a && t < b; e.style.display = on ? '' : 'none'; if (on) tf(e, { ...base, s: (i < 1 ? oB(i) : 1) * (1 - o * .15), o: 1 - o }); }
+function slide(e, t, a, b, base = {}) { const i = E(t, a, a + .45), o = pr(t, b - .25, b); const on = t >= a && t < b; e.style.display = on ? '' : 'none'; if (on) tf(e, { ...base, y: (base.y || 0) + (1 - i) * 60, o: i * (1 - o) }); }
+const parts = []; const add = f => parts.push(f);
+window.R = t => { for (const f of parts) f(t); };
+const cues = [];
+function phone(parent, w) { const h = Math.round(w * 2.164), bz = Math.round(w * .036), R0 = Math.round(w * .155);
+  const root = el('div', 'phone', parent); css(root, { width: w + 2 * bz + 'px', height: h + 2 * bz + 'px', borderRadius: R0 + 'px' });
+  const scr = el('div', 'scr', root); css(scr, { left: bz + 'px', top: bz + 'px', width: w + 'px', height: h + 'px', borderRadius: (R0 - bz) + 'px' });
+  const isl = el('div', 'isl', root); css(isl, { top: bz + w * .028 + 'px', width: w * .29 + 'px', height: w * .085 + 'px' });
+  return { root, scr, w, h, W: w + 2 * bz, H: h + 2 * bz }; }
+function typeIn(e, s, t, t0, cps) { const n = Math.floor(cl((t - t0) * cps, 0, s.length)); e.textContent = s.slice(0, n); return n; }
+
+window.init = DATA => {
+  const CUT = [];   // full-screen cutaways [a,b]: captions drop lower while they're up
+  const cutaway = (a, b, bgc) => { const c = el('div', 'cut'); c.style.background = bgc; CUT.push([a, b]);
+    add(t => { const on = t >= a && t < b; c.style.display = on ? 'block' : 'none'; if (on) { const p = E(t, a, a + .3, ioC), q = pr(t, b - .25, b); c.style.clipPath = `inset(${(1 - p) * 100}% 0 0 0)`; c.style.opacity = 1 - q; } }); return c; };
+  const inCut = t => CUT.some(([a, b]) => t >= a + .2 && t < b - .1);
+
+  // ── persistent series tag
+  const tag = el('div', 'ab chip', null, `<span style="width:14px;height:14px;border-radius:50%;background:#FF4D4D"></span>REBUILDING · EP. 01`);
+  css(tag, { left: '44px', top: '64px', background: 'rgba(11,11,12,.72)', color: '#fff', font: '700 26px Inter', padding: '12px 22px', letterSpacing: '.06em' });
+  add(t => tf(tag, { o: E(t, .3, .7) }));
+
+  // ── hook title
+  const hook = el('div', 'ab k stroke', null, `I lost my job<br><span style="color:${Y}">2 months ago.</span>`); css(hook, { left: '60px', top: '190px', width: '960px', fontSize: '112px' });
+  add(t => { const on = t < 4.4; hook.style.display = on ? '' : 'none'; if (on) tf(hook, { s: t < 1.9 ? lerp(1.25, 1, E(t, 1.6, 1.95)) : 1, o: E(t, 1.6, 1.75) * (1 - pr(t, 4.1, 4.4)), y: -E(t, 4.1, 4.4, iC) * 40 }); });
+  cues.push([1.6, 'impact', .35]);
+  // series line
+  const ser = el('div', 'ab k stroke', null, `Getting back<br>on my <span style="color:${LIME}">feet.</span>`); css(ser, { left: '60px', top: '210px', fontSize: '96px' });
+  add(t => slide(ser, t, 11.3, 16.0));
+  const exact = el('div', 'ab k stroke', null, `Here's exactly<br>what I <span style="color:${Y}">do.</span>`); css(exact, { left: '60px', top: '210px', fontSize: '96px' });
+  add(t => slide(exact, t, 25.6, 28.7));
+
+  // ── skills stack
+  const SK = [[28.9, 'Social media management', '#fff', INK], [31.3, 'Brand & product naming', '#fff', INK], [35.5, 'Automations', LIME, INK], [36.9, 'Web design', LIME, INK], [38.3, 'Motion videos', LIME, INK], [41.7, 'Marketing + AI ✨', Y, INK]];
+  SK.forEach(([a, txt, bgc, fg], k) => { const c = el('div', 'ab chip', null, txt); css(c, { left: '56px', top: 200 + k * 98 + 'px', background: bgc, color: fg });
+    add(t => pop(c, t, a, 44.9, { r: k % 2 ? 1.5 : -1.5 })); cues.push([a, 'pop', .3]); });
+
+  // ── websites montage (cutaway)
+  const SITES = [['meji', 'Meji Foods', '#5B1708'], ['bibire', 'BIBIRÉ', '#0F3A26'], ['throne', 'The Throneroom', '#1B0E57'], ['crib', 'Crib', '#0E1A3F'], ['bc_new', 'Saneside', '#0E0D0C']];
+  { const a0 = 45.2, per = .68, c = cutaway(a0, a0 + per * SITES.length + .15, INK);
+    const head = el('div', 'ab k', c, `Things I've<br><span style="color:${LIME}">built.</span>`); css(head, { left: '60px', top: '170px', fontSize: '96px', zIndex: 5 });
+    const slides = SITES.map(([key, name, bgc], k) => { const s = el('div', 'ab', c); css(s, { width: W + 'px', height: H + 'px', background: bgc });
+      const ph = phone(s, 520); const im = el('img', null, ph.scr); im.src = `assets/${key}/m_full.jpg`; css(ph.root, { left: (W - ph.W) / 2 + 'px', top: '470px' });
+      const lab = el('div', 'ab', s, name); css(lab, { left: '0', width: W + 'px', textAlign: 'center', top: '1800px', font: '800 40px Inter', color: '#fff' }); return { s, ph, im }; });
+    add(t => slides.forEach(({ s, ph, im }, k) => { const a = a0 + k * per; const on = t >= a; s.style.display = on ? 'block' : 'none';
+      if (on) { s.style.zIndex = k; s.style.clipPath = k ? `inset(0 0 0 ${(1 - E(t, a, a + .22, ioC)) * 100}%)` : 'none'; tf(ph.root, { y: lerp(80, 0, E(t, a, a + .4)) }); im.style.transform = `translateY(${-(t - a) * 260}px)`; } }));
+    SITES.forEach((_, k) => cues.push([a0 + k * per, 'whoosh2', .22])); }
+  const doing = el('div', 'ab k stroke', null, `What I'm doing<br>to get <span style="color:${Y}">jobs:</span>`); css(doing, { left: '60px', top: '210px', fontSize: '96px' });
+  add(t => slide(doing, t, 48.7, 53.0));
+
+  // ── #1 Google, not just job boards
+  const n1 = el('div', 'ab', null, `<div class="k stroke" style="font-size:190px;color:${Y}">#1</div><div class="k stroke" style="font-size:76px;margin-top:6px">Search Google,<br>not just job boards</div>`);
+  css(n1, { left: '60px', top: '170px' }); add(t => slide(n1, t, 58.3, 64.7));
+  cues.push([58.3, 'impact', .3]);
+  const boards = ['LinkedIn', 'Indeed'].map((s, k) => { const c = el('div', 'ab chip', null, s); css(c, { left: 60 + k * 250 + 'px', top: '640px', background: '#fff', color: INK }); add(t => pop(c, t, 61.7 + k * .5, 64.7)); return c; });
+  // X post, then the live search
+  { const c = cutaway(64.7, 81.9, '#F3F4F6');
+    const post = el('div', 'ab', c); css(post, { left: '110px', top: '250px', width: '860px', height: '1180px', borderRadius: '36px', overflow: 'hidden', boxShadow: '0 40px 100px rgba(0,0,0,.3)', background: '#000' });
+    const pimg = el('img', null, post); pimg.src = 'assets/talk/xpost.png'; css(pimg, { position: 'absolute', left: '0', top: '-215px', width: '860px' });
+    const lab = el('div', 'ab chip', c, 'Found this on X 👀'); css(lab, { left: '110px', top: '150px', background: INK, color: '#fff', font: '800 32px Inter' });
+    // search scene
+    const sc = el('div', 'ab', c); css(sc, { width: W + 'px', height: H + 'px', background: '#F3F4F6' });
+    const title = el('div', 'ab k', sc, `Search the <span style="color:${BLUE}">career pages</span>`); css(title, { left: '60px', top: '170px', width: '960px', fontSize: '84px', color: INK });
+    const bar = el('div', 'card', sc); css(bar, { left: '50px', top: '470px', width: '980px', height: '150px', borderRadius: '75px', display: 'flex', alignItems: 'center', padding: '0 44px', gap: '24px' });
+    bar.innerHTML = `<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#6b6f78" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><div class="mono q" style="font-size:26px;letter-spacing:-.02em;color:#111;white-space:nowrap;overflow:hidden"></div>`;
+    const q = bar.querySelector('.q');
+    const res = [0, 1, 2].map(k => { const r = el('div', 'card', sc); css(r, { left: '50px', top: 680 + k * 230 + 'px', width: '980px', height: '200px', padding: '30px 40px' });
+      r.innerHTML = [`<div style="font:600 26px Inter;color:#5f6368">fourleavesdigital.com › careers</div><div style="font:700 40px Inter;color:#1a0dab;margin-top:8px">Careers at Four Leaves Digital</div><div style="font:500 26px Inter;color:#4d5156;margin-top:8px">Current vacancies · SEO Specialist (Remote)</div>`,
+        `<div style="font:600 26px Inter;color:#5f6368">worldreach.io › careers</div><div style="font:700 40px Inter;color:#1a0dab;margin-top:8px">Join Our Global SEO Team</div><div style="font:500 26px Inter;color:#4d5156;margin-top:8px">Remote-first culture · growth opportunities</div>`,
+        `<div style="font:600 26px Inter;color:#5f6368">betterproposals.io › careers</div><div style="font:700 40px Inter;color:#1a0dab;margin-top:8px">Careers at Better Proposals</div><div style="font:500 26px Inter;color:#4d5156;margin-top:8px">Open roles · work from anywhere</div>`][k]; return r; });
+    const src = el('div', 'ab', sc, 'Results from the search in the X post'); css(src, { left: '60px', top: '1380px', font: '600 26px Inter', color: '#8b8f99' });
+    const skillLab = el('div', 'ab chip', sc, 'Swap in YOUR skill 👇'); css(skillLab, { left: '50px', top: '370px', background: Y, color: INK, font: '800 32px Inter' });
+    const boards2 = ['Ashby', 'Glassdoor', 'Career pages'].map((s, k) => { const ch = el('div', 'ab chip', sc, s); css(ch, { left: 50 + k * 290 + 'px', top: '700px', background: INK, color: '#fff' }); return ch; });
+    const Q1 = '"SEO" "join our team" "remote" intitle:careers';
+    const SK2 = ['"web designer"', '"social media manager"', '"video editor"'];
+    add(t => { const showSearch = t >= 69.6; sc.style.display = showSearch ? 'block' : 'none';
+      tf(post, { y: lerp(120, 0, E(t, 64.8, 65.5)), r: -1.5, s: lerp(1, 1.04, E(t, 65.5, 69.6, ioC)) }); tf(lab, { o: E(t, 65.2, 65.6) });
+      if (!showSearch) return;
+      tf(title, { o: E(t, 69.7, 70.1) });
+      if (t < 74.1) typeIn(q, Q1, t, 70.0, 26);
+      else if (t < 77.4) { const k = Math.min(SK2.length - 1, Math.floor((t - 74.1) / 1.1)); q.innerHTML = `<span style="background:${Y};border-radius:8px;padding:0 6px">${SK2[k]}</span> "join our team" "remote" intitle:careers`; }
+      else { typeIn(q, 'site:jobs.ashbyhq.com "web designer" remote', t, 77.4, 30); }
+      tf(skillLab, { o: t > 74.1 && t < 77.4 ? 1 : 0 });
+      res.forEach((r, k) => { const on = t < 77.3; r.style.display = on ? '' : 'none'; tf(r, { y: lerp(60, 0, E(t, 71.6 + k * .2, 72.1 + k * .2)), o: E(t, 71.6 + k * .2, 71.9 + k * .2) }); });
+      tf(src, { o: t > 72.2 && t < 77.3 ? 1 : 0 });
+      boards2.forEach((b, k) => { b.style.display = t >= 77.5 + k * .35 ? '' : 'none'; if (t >= 77.5) pop(b, t, 77.5 + k * .35, 81.9); }); });
+    cues.push([64.7, 'whoosh', .35], [69.6, 'swoosh', .25], [70.0, 'typing', .22, 1.6], [74.1, 'pop', .3], [75.2, 'pop', .3], [76.3, 'pop', .3], [77.4, 'typing', .2, 1.3]); }
+
+  // ── #2 LinkedIn Boolean search
+  const n2 = el('div', 'ab', null, `<div class="k stroke" style="font-size:190px;color:${Y}">#2</div><div class="k stroke" style="font-size:76px;margin-top:6px">LinkedIn<br>Boolean search</div>`);
+  css(n2, { left: '60px', top: '170px' }); add(t => slide(n2, t, 81.95, 85.9)); cues.push([81.95, 'impact', .3]);
+  { const c = cutaway(85.9, 97.0, '#EEF2F7');
+    const title = el('div', 'ab k', c, `Search <span style="color:#0A66C2">posts</span>,<br>not jobs`); css(title, { left: '60px', top: '170px', fontSize: '96px', color: INK });
+    const card = el('div', 'card', c); css(card, { left: '50px', top: '480px', width: '980px', height: '760px', padding: '40px' });
+    card.innerHTML = `<div style="height:110px;border-radius:24px;background:#EEF3F8;display:flex;align-items:center;padding:0 30px;gap:20px"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#5b6470" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><div class="mono q" style="font-size:28px;color:#111;white-space:nowrap;overflow:hidden"></div></div>
+      <div class="pills" style="display:flex;gap:16px;margin-top:30px"></div>
+      <div style="margin-top:40px">${[0, 1, 2].map(k => `<div style="display:flex;gap:20px;align-items:center;margin-top:${k ? 34 : 0}px"><div style="width:84px;height:84px;border-radius:50%;background:#D6DEE8"></div><div><div style="width:${360 - k * 60}px;height:22px;border-radius:8px;background:#D6DEE8"></div><div style="margin-top:12px;width:${560 - k * 80}px;height:18px;border-radius:8px;background:#E6EBF1"></div></div></div>`).join('')}</div>`;
+    const q = card.querySelector('.q'), pills = card.querySelector('.pills');
+    const P = ['Posts', 'Past week', 'Past 24 hours'].map(s => { const p = el('div', 'chip', pills, s); css(p, { boxShadow: 'none', border: '3px solid #C9D3DE', background: '#fff', color: '#38434f', font: '700 32px Inter', padding: '14px 26px' }); return p; });
+    const QS = '"web designer" AND ("hiring" OR "looking for")';
+    add(t => { if (t < 85.9 || t > 97) return; typeIn(q, QS, t, 86.2, 22);
+      [[88.4, 0], [92.2, 1], [93.3, 2]].forEach(([a, k]) => { const on = t >= a && !(k === 1 && t >= 93.3); css(P[k], { background: on ? '#01754F' : '#fff', color: on ? '#fff' : '#38434f', borderColor: on ? '#01754F' : '#C9D3DE' }); P[k].style.transform = t >= a && t < a + .2 ? 'scale(1.08)' : ''; });
+      tf(card, { y: lerp(80, 0, E(t, 85.9, 86.5)) }); });
+    cues.push([85.9, 'whoosh', .3], [86.2, 'typing', .2, 2.0], [88.4, 'click2', .45], [92.2, 'click2', .45], [93.3, 'click2', .45]); }
+  const last = el('div', 'ab k stroke', null, `That's how I got<br>my <span style="color:${LIME}">last job.</span>`); css(last, { left: '60px', top: '200px', fontSize: '92px' });
+  add(t => slide(last, t, 97.0, 101.0)); cues.push([97.0, 'ding', .3]);
+  const STEPS = [[98.7, 'Saw the post'], [99.2, 'Applied'], [99.9, 'DM’d the HR'], [103.3, 'Followed up on both']];
+  STEPS.forEach(([a, s], k) => { const c = el('div', 'ab chip', null, `<span style="color:${LIME}">${k + 1}</span>${s}`); css(c, { left: '56px', top: 470 + k * 98 + 'px', background: INK, color: '#fff' }); add(t => pop(c, t, a, 107.2)); });
+
+  // ── speeding it up with AI
+  const sp = el('div', 'ab k stroke', null, `How I speed<br>it <span style="color:${Y}">up:</span>`); css(sp, { left: '60px', top: '200px', fontSize: '96px' });
+  add(t => slide(sp, t, 107.3, 113.0));
+  [[110.2, 'Claude', '#D97757'], [111.0, 'ChatGPT', '#10A37F']].forEach(([a, s, bgc], k) => { const c = el('div', 'ab chip', null, s); css(c, { left: 56 + k * 250 + 'px', top: '470px', background: bgc, color: '#fff' }); add(t => pop(c, t, a, 123.3)); cues.push([a, 'pop', .3]); });
+  const ap = el('div', 'ab chip', null, '→ applying to roles for me'); css(ap, { left: '56px', top: '570px', background: '#fff', color: INK }); add(t => pop(ap, t, 112.0, 123.3));
+  const tr = el('div', 'ab chip', null, '…but I train it & check everything ✅'); css(tr, { left: '56px', top: '670px', background: '#fff', color: INK }); add(t => pop(tr, t, 115.8, 123.3));
+  const mn = el('div', 'ab chip', null, 'Some roles: I apply myself ✍🏾'); css(mn, { left: '56px', top: '770px', background: '#fff', color: INK }); add(t => pop(mn, t, 121.9, 123.3 + .01));
+
+  // ── #3 cold email + cold DM, 3,000 network
+  const n3 = el('div', 'ab', null, `<div class="k stroke" style="font-size:190px;color:${Y}">#3</div><div class="k stroke" style="font-size:76px;margin-top:6px">Cold email<br>+ cold DM</div>`);
+  css(n3, { left: '60px', top: '170px' }); add(t => slide(n3, t, 123.4, 129.6)); cues.push([123.4, 'impact', .3]);
+  const cnt = el('div', 'ab', null, `<div class="k stroke n" style="font-size:200px;color:${LIME}">0</div><div class="k stroke" style="font-size:60px">LinkedIn connections</div>`); css(cnt, { left: '60px', top: '190px' });
+  add(t => { slide(cnt, t, 129.7, 138.6); cnt.querySelector('.n').textContent = Math.round(3000 * E(t, 129.8, 130.8, ioC)).toLocaleString('en-GB'); });
+  [[131.7, 'CEOs'], [132.3, 'Founders'], [134.0, 'Need services'], [134.9, 'Need websites']].forEach(([a, s], k) => { const c = el('div', 'ab chip', null, s); css(c, { left: 56 + (k % 2) * 330 + 'px', top: 560 + Math.floor(k / 2) * 98 + 'px', background: '#fff', color: INK }); add(t => pop(c, t, a, 138.6)); cues.push([a, 'pop', .25]); });
+
+  // ── next: Mercor
+  const mc = el('div', 'ab', null, `<div class="chip" style="background:${Y};color:${INK}">Next up: Mercor 👀</div><div class="k stroke" style="font-size:64px;margin-top:22px">My brother set it up.<br>Trying it this week.</div>`);
+  css(mc, { left: '56px', top: '200px' }); add(t => slide(mc, t, 138.8, 150.3));
+
+  // ── so far
+  const sf = el('div', 'ab k stroke', null, `So <span style="color:${Y}">far:</span>`); css(sf, { left: '60px', top: '200px', fontSize: '110px' }); add(t => slide(sf, t, 150.4, 162.2));
+  [[152.6, '✅ Lots of responses'], [154.4, '📞 Some calls'], [155.8, '🖥️ Sample websites for companies'], [157.9, '❌ Most didn’t turn into anything']].forEach(([a, s], k) => {
+    const c = el('div', 'ab chip', null, s); css(c, { left: '56px', top: 360 + k * 98 + 'px', background: k === 3 ? '#FFE3E0' : '#fff', color: INK }); add(t => pop(c, t, a, 162.2)); cues.push([a, 'pop', .25]); });
+
+  // ── outro
+  const o1 = el('div', 'ab k stroke', null, `Don't stop.<br><span style="color:${LIME}">Follow up.</span>`); css(o1, { left: '60px', top: '200px', fontSize: '110px' }); add(t => slide(o1, t, 162.3, 166.4));
+  const o2 = el('div', 'ab', null, `<div class="k stroke" style="font-size:96px">Ep. 02 <span style="color:${Y}">soon.</span></div><div class="chip" style="margin-top:28px;background:#fff;color:${INK}">Follow to see what works →</div>`);
+  css(o2, { left: '60px', top: '200px' }); add(t => slide(o2, t, 166.4, DATA.duration + 1)); cues.push([166.4, 'ding', .3]);
+
+  // ── captions: 1–3 words at a time, current word highlighted
+  const KEY = /^(job|jobs|google|linkedin|boolean|claude|chatgpt|ai|websites?|ceos|founders|3000|mercor|automations|series|hiring|career|careers|responses|calls)$/i;
+  const chunks = []; let curC = [];
+  DATA.words = DATA.words.filter(w => !(w.w === 'place.' && w.a > 70 && w.a < 76));
+  DATA.words.forEach((w, i) => { curC.push(w); const txt = curC.map(x => x.w).join(' '); const end = /[.,?!]$/.test(w.w) || curC.length >= 3 || txt.length > 15;
+    if (end) { chunks.push(curC); curC = []; } }); if (curC.length) chunks.push(curC);
+  const cap = el('div', 'ab k stroke'); css(cap, { left: '40px', width: '1000px', textAlign: 'center', fontSize: '84px', lineHeight: '1.04' });
+  let lastIdx = -1;
+  add(t => { let idx = -1; for (let i = 0; i < chunks.length; i++) { const c = chunks[i], next = chunks[i + 1]; const end = next ? Math.min(next[0].a, c[c.length - 1].b + .7) : c[c.length - 1].b + .8; if (t >= c[0].a - .03 && t < end) { idx = i; break; } }
+    if (idx < 0) { cap.style.display = 'none'; return; } cap.style.display = '';
+    const c = chunks[idx]; if (idx !== lastIdx) { cap.innerHTML = c.map(w => `<span>${w.w.replace(/[.,]$/, '')}</span>`).join(' '); lastIdx = idx; }
+    [...cap.children].forEach((s, j) => { const w = c[j]; const active = t >= w.a && t < (c[j + 1] ? c[j + 1].a : w.b + .7); const key = KEY.test(w.w.replace(/[.,?!]/g, ''));
+      s.style.color = active ? Y : key ? LIME : '#fff'; });
+    const p = pr(t, c[0].a - .03, c[0].a + .12); const yy = inCut(t) ? 1580 : 1330; tf(cap, { y: yy, s: lerp(.86, 1, oE(p)) }); });
+};
+window.CUES = cues;
+</script></body></html>
