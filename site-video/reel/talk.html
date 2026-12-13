@@ -86,7 +86,7 @@ window.init = DATA => {
   const boards = ['LinkedIn', 'Indeed'].map((s, k) => { const c = el('div', 'ab chip', null, s); css(c, { left: 60 + k * 250 + 'px', top: '640px', background: '#fff', color: INK }); add(t => pop(c, t, 61.7 + k * .5, 64.7)); return c; });
   // X post, then the live search
   { const c = cutaway(64.7, 81.9, '#F3F4F6');
-    const post = el('div', 'ab', c); css(post, { left: '90px', top: '290px', width: '900px', height: Math.round(900 * 1630 / 1170) + 'px', borderRadius: '36px', overflow: 'hidden', boxShadow: '0 40px 100px rgba(0,0,0,.3)', background: '#000' });
+    const post = el('div', 'ab', c); css(post, { left: '90px', top: '290px', width: '900px', height: Math.round(900 * 1630 / 1124) + 'px', borderRadius: '36px', overflow: 'hidden', boxShadow: '0 40px 100px rgba(0,0,0,.3)', background: '#000' });
     const pimg = el('img', null, post); pimg.src = 'assets/talk/xpost_crop.png'; css(pimg, { position: 'absolute', left: '0', top: '0', width: '900px' });
     const lab = el('div', 'ab chip', c, 'Found this on X 👀 · @delightfjohnson'); css(lab, { left: '90px', top: '170px', background: INK, color: '#fff', font: '800 32px Inter' });
     // search scene
