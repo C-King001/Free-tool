@@ -25,7 +25,8 @@ for (const s of segs) { const a0 = Math.max(0, s.a - PRE), b0 = s.b + POST; let 
   for (const x of words) if (x.b > a + 2.2 && x.b < b0 - 1.2 && x.a >= s.a && /[.?!]$/.test(x.w)) { const cut = x.b + .05; parts.push([a, cut]); a = cut; }
   parts.push([a, b0]); }
 let t = 0, z = 1;
-const edl = parts.map(([a, b], i) => { const len = b - a;
+const snap = x => Math.round(x * 30) / 30;   // cut on frame boundaries so audio and video cuts are identical (no drift)
+const edl = parts.map(([a0, b0], i) => { const a = snap(a0), b = snap(b0); const len = b - a;
   if (i > 0 && len > 1.0) z = z === 1 ? 1.14 : 1;   // alternate punch-in
   const e = { src: [+a.toFixed(3), +b.toFixed(3)], out: +t.toFixed(3), zoom: z }; t += len; return e; });
 // map words to output time
