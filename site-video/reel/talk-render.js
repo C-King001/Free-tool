@@ -5,16 +5,22 @@ const { chromium } = require('playwright'); const { spawn, execSync, execFileSyn
 const args = {}; for (let i = 2; i < process.argv.length; i++) { const a = process.argv[i]; if (a.startsWith('--')) { const v = process.argv[i + 1]; if (v === undefined || v.startsWith('--')) args[a.slice(2)] = true; else { args[a.slice(2)] = v; i++; } } }
 const R_ = p => path.resolve(__dirname, p); const F = require('ffmpeg-static'); const FPS = 30;
 const BASE = R_(args.base || 'assets/talk/base.mp4'), DATA = JSON.parse(fs.readFileSync(R_(args.edl || 'assets/talk/edl.json'), 'utf8')), OUT = R_(args.out || 'out/ep01.mp4');
+// The overlay (titles, cut-ins, captions) is timed against the cue timeline (--cues). When the cut changes, each new
+// moment is mapped back to the same moment of speech in the cue timeline, so everything stays on its word.
+const CUE = args.cues ? JSON.parse(fs.readFileSync(R_(args.cues), 'utf8')) : DATA;
+const toSrc = t => { let e = DATA.edl[0]; for (const x of DATA.edl) if (x.out <= t + 1e-6) e = x; return e.src[0] + (t - e.out); };
+const toCue = s => { let best = null, bd = 1e9; for (const x of CUE.edl) { const c = Math.min(Math.max(s, x.src[0]), x.src[1]), d = Math.abs(c - s); if (d < bd) { bd = d; best = x.out + (c - x.src[0]); } } return best; };
+const warp = t => toCue(toSrc(t));
 const MUSIC = { file: args.music || 'm140.mp3', offset: +(args.moffset || 0), gain: +(args.mgain || 0.11) };
 function spki() { const ca = '/root/.ccr/agent-proxy-ca.crt'; return fs.existsSync(ca) ? ['--ignore-certificate-errors-spki-list=' + execSync(`openssl x509 -in ${ca} -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64`).toString().trim()] : []; }
 (async () => {
   let b; try { b = await chromium.launch({ channel: 'chromium', args: ['--allow-file-access-from-files', ...spki()] }); } catch (e) { b = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/opt/pw-browsers/chromium', args: ['--allow-file-access-from-files', ...spki()] }); }
   const p = await b.newPage({ viewport: { width: 1080, height: 1920 } }); p.on('pageerror', e => console.log('page error:', e.message));
   await p.goto('file://' + R_('talk.html'), { waitUntil: 'load' });
-  await p.evaluate(d => window.init(d), DATA);
+  await p.evaluate(d => window.init(d), CUE);
   await p.evaluate(async () => { await document.fonts.ready; for (const f of ['400 80px "Archivo Black"', '800 40px Inter', '700 30px Inter', '500 30px "JetBrains Mono"']) await document.fonts.load(f);
     await Promise.all([...document.images].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; }))); });
-  const shot = async t => { await p.evaluate(t => R(t), t); return p.screenshot({ type: 'png', omitBackground: true }); };
+  const shot = async t => { await p.evaluate(t => R(t), warp(t)); return p.screenshot({ type: 'png', omitBackground: true }); };
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   if (args.stills) {
     for (const s of String(args.stills).split(',').map(Number)) { const ov = OUT.replace(/\.mp4$/, `_ov.png`); fs.writeFileSync(ov, await shot(s));
@@ -22,7 +28,9 @@ function spki() { const ca = '/root/.ccr/agent-proxy-ca.crt'; return fs.existsSy
     await b.close(); return;
   }
   const T0 = +(args.from || 0), T1 = Math.min(DATA.duration, +(args.until || DATA.duration)), dur = T1 - T0;
-  const cues = (await p.evaluate(() => window.CUES)).filter(c => c[0] >= T0 && c[0] < T1);
+  // sound effects are timed on the cue timeline too: move each to the new timeline
+  const inv = ct => { let best = null, bd = 1e9; for (const x of DATA.edl) { const len = x.src[1] - x.src[0]; for (const k of [0, len]) {} const s = (() => { let e = CUE.edl[0]; for (const y of CUE.edl) if (y.out <= ct + 1e-6) e = y; return e.src[0] + (ct - e.out); })(); const c = Math.min(Math.max(s, x.src[0]), x.src[1]), d = Math.abs(c - s); if (d < bd) { bd = d; best = x.out + (c - x.src[0]); } } return best; };
+  const cues = (await p.evaluate(() => window.CUES)).map(c => [inv(c[0]), ...c.slice(1)]).filter(c => c[0] >= T0 && c[0] < T1);
   const A = R_('assets/audio');
   const inputs = ['-ss', String(T0), '-t', String(dur), '-i', BASE, '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'png', '-i', '-', '-ss', String(MUSIC.offset + T0), '-t', String(dur), '-i', path.join(A, MUSIC.file)];
   const filt = ['[0:v][1:v]overlay=0:0:format=auto,format=yuv420p[v]', `[2:a]volume=${MUSIC.gain},afade=t=in:d=1,afade=t=out:st=${Math.max(0, dur - 2)}:d=2[mu]`];

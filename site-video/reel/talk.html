@@ -120,7 +120,7 @@ window.init = DATA => {
   // ── #2 LinkedIn Boolean search
   const n2 = el('div', 'ab', null, `<div class="k stroke" style="font-size:190px;color:${Y}">#2</div><div class="k stroke" style="font-size:76px;margin-top:6px">LinkedIn<br>Boolean search</div>`);
   css(n2, { left: '60px', top: '170px' }); add(t => slide(n2, t, 81.95, 85.9)); cues.push([81.95, 'impact', .3]);
-  { const c = cutaway(85.9, 97.0, '#EEF2F7');
+  { const c = cutaway(85.9, 96.0, '#EEF2F7');
     const title = el('div', 'ab k', c, `Search <span style="color:#0A66C2">posts</span>,<br>not jobs`); css(title, { left: '60px', top: '170px', fontSize: '96px', color: INK });
     const card = el('div', 'card', c); css(card, { left: '50px', top: '480px', width: '980px', height: '760px', padding: '40px' });
     card.innerHTML = `<div style="height:110px;border-radius:24px;background:#EEF3F8;display:flex;align-items:center;padding:0 30px;gap:20px"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#5b6470" stroke-width="2.4"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><div class="mono q" style="font-size:28px;color:#111;white-space:nowrap;overflow:hidden"></div></div>
@@ -129,12 +129,12 @@ window.init = DATA => {
     const q = card.querySelector('.q'), pills = card.querySelector('.pills');
     const P = ['Posts', 'Past week', 'Past 24 hours'].map(s => { const p = el('div', 'chip', pills, s); css(p, { boxShadow: 'none', border: '3px solid #C9D3DE', background: '#fff', color: '#38434f', font: '700 32px Inter', padding: '14px 26px' }); return p; });
     const QS = '"web designer" AND ("hiring" OR "looking for")';
-    add(t => { if (t < 85.9 || t > 97) return; typeIn(q, QS, t, 86.2, 22);
+    add(t => { if (t < 85.9 || t > 96) return; typeIn(q, QS, t, 86.2, 22);
       [[88.4, 0], [92.2, 1], [93.3, 2]].forEach(([a, k]) => { const on = t >= a && !(k === 1 && t >= 93.3); css(P[k], { background: on ? '#01754F' : '#fff', color: on ? '#fff' : '#38434f', borderColor: on ? '#01754F' : '#C9D3DE' }); P[k].style.transform = t >= a && t < a + .2 ? 'scale(1.08)' : ''; });
       tf(card, { y: lerp(80, 0, E(t, 85.9, 86.5)) }); });
     cues.push([85.9, 'whoosh', .3], [86.2, 'typing', .2, 2.0], [88.4, 'click2', .45], [92.2, 'click2', .45], [93.3, 'click2', .45]); }
   const last = el('div', 'ab k stroke', null, `That's how I got<br>my <span style="color:${LIME}">last job.</span>`); css(last, { left: '60px', top: '200px', fontSize: '92px' });
-  add(t => slide(last, t, 97.0, 101.0)); cues.push([97.0, 'ding', .3]);
+  add(t => slide(last, t, 96.0, 101.0)); cues.push([96.0, 'ding', .3]);
   const STEPS = [[98.7, 'Saw the post'], [99.2, 'Applied'], [99.9, 'DM’d the HR'], [103.3, 'Followed up on both']];
   STEPS.forEach(([a, s], k) => { const c = el('div', 'ab chip', null, `<span style="color:${LIME}">${k + 1}</span>${s}`); css(c, { left: '56px', top: 470 + k * 98 + 'px', background: INK, color: '#fff' }); add(t => pop(c, t, a, 107.2)); });
 
@@ -174,13 +174,13 @@ window.init = DATA => {
   DATA.words.forEach((w, i) => { curC.push(w); const txt = curC.map(x => x.w).join(' '); const end = /[.,?!]$/.test(w.w) || curC.length >= 3 || txt.length > 15;
     if (end) { chunks.push(curC); curC = []; } }); if (curC.length) chunks.push(curC);
   const cap = el('div', 'ab k stroke'); css(cap, { left: '40px', width: '1000px', textAlign: 'center', fontSize: '84px', lineHeight: '1.04' });
-  let lastIdx = -1;
-  add(t => { let idx = -1; for (let i = 0; i < chunks.length; i++) { const c = chunks[i], next = chunks[i + 1]; const end = next ? Math.min(next[0].a, c[c.length - 1].b + .7) : c[c.length - 1].b + .8; if (t >= c[0].a - .03 && t < end) { idx = i; break; } }
+  let lastIdx = -1; const LEAD = .12;   // captions lead the voice slightly so they feel on time
+  add(t => { let idx = -1; for (let i = 0; i < chunks.length; i++) { const c = chunks[i], next = chunks[i + 1]; const end = next ? Math.min(next[0].a, c[c.length - 1].b + .7) : c[c.length - 1].b + .8; if (t >= c[0].a - LEAD && t < end - LEAD) { idx = i; break; } }
     if (idx < 0) { cap.style.display = 'none'; return; } cap.style.display = '';
     const c = chunks[idx]; if (idx !== lastIdx) { cap.innerHTML = c.map(w => `<span>${w.w.replace(/[.,]$/, '')}</span>`).join(' '); lastIdx = idx; }
-    [...cap.children].forEach((s, j) => { const w = c[j]; const active = t >= w.a && t < (c[j + 1] ? c[j + 1].a : w.b + .7); const key = KEY.test(w.w.replace(/[.,?!]/g, ''));
+    [...cap.children].forEach((s, j) => { const w = c[j]; const active = t >= w.a - LEAD && t < (c[j + 1] ? c[j + 1].a - LEAD : w.b + .7); const key = KEY.test(w.w.replace(/[.,?!]/g, ''));
       s.style.color = active ? Y : key ? LIME : '#fff'; });
-    const p = pr(t, c[0].a - .03, c[0].a + .12); const yy = inCut(t) ? 1580 : 1330; tf(cap, { y: yy, s: lerp(.86, 1, oE(p)) }); });
+    const p = pr(t, c[0].a - LEAD, c[0].a - LEAD + .15); const yy = inCut(t) ? 1580 : 1330; tf(cap, { y: yy, s: lerp(.86, 1, oE(p)) }); });
 };
 window.CUES = cues;
 </script></body></html>
