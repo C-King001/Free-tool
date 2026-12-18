@@ -174,7 +174,7 @@ window.init = DATA => {
   DATA.words.forEach((w, i) => { curC.push(w); const txt = curC.map(x => x.w).join(' '); const end = /[.,?!]$/.test(w.w) || curC.length >= 3 || txt.length > 15;
     if (end) { chunks.push(curC); curC = []; } }); if (curC.length) chunks.push(curC);
   const cap = el('div', 'ab k stroke'); css(cap, { left: '40px', width: '1000px', textAlign: 'center', fontSize: '84px', lineHeight: '1.04' });
-  let lastIdx = -1; const LEAD = .12;   // captions lead the voice slightly so they feel on time
+  let lastIdx = -1; const LEAD = 0;   // seconds captions show ahead of the voice (0 = on the word)
   add(t => { let idx = -1; for (let i = 0; i < chunks.length; i++) { const c = chunks[i], next = chunks[i + 1]; const end = next ? Math.min(next[0].a, c[c.length - 1].b + .7) : c[c.length - 1].b + .8; if (t >= c[0].a - LEAD && t < end - LEAD) { idx = i; break; } }
     if (idx < 0) { cap.style.display = 'none'; return; } cap.style.display = '';
     const c = chunks[idx]; if (idx !== lastIdx) { cap.innerHTML = c.map(w => `<span>${w.w.replace(/[.,]$/, '')}</span>`).join(' '); lastIdx = idx; }

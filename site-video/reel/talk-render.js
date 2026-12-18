@@ -10,7 +10,8 @@ const BASE = R_(args.base || 'assets/talk/base.mp4'), DATA = JSON.parse(fs.readF
 const CUE = args.cues ? JSON.parse(fs.readFileSync(R_(args.cues), 'utf8')) : DATA;
 const toSrc = t => { let e = DATA.edl[0]; for (const x of DATA.edl) if (x.out <= t + 1e-6) e = x; return e.src[0] + (t - e.out); };
 const toCue = s => { let best = null, bd = 1e9; for (const x of CUE.edl) { const c = Math.min(Math.max(s, x.src[0]), x.src[1]), d = Math.abs(c - s); if (d < bd) { bd = d; best = x.out + (c - x.src[0]); } } return best; };
-const warp = t => toCue(toSrc(t));
+const AVS = +(args.avshift || 0) / 1000;   // seconds the sound (and everything timed to it) plays after the picture
+const warp = t => toCue(toSrc(Math.max(0, t - AVS)));
 const MUSIC = { file: args.music || 'm140.mp3', offset: +(args.moffset || 0), gain: +(args.mgain || 0.11) };
 function spki() { const ca = '/root/.ccr/agent-proxy-ca.crt'; return fs.existsSync(ca) ? ['--ignore-certificate-errors-spki-list=' + execSync(`openssl x509 -in ${ca} -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64`).toString().trim()] : []; }
 (async () => {
@@ -30,13 +31,14 @@ function spki() { const ca = '/root/.ccr/agent-proxy-ca.crt'; return fs.existsSy
   const T0 = +(args.from || 0), T1 = Math.min(DATA.duration, +(args.until || DATA.duration)), dur = T1 - T0;
   // sound effects are timed on the cue timeline too: move each to the new timeline
   const inv = ct => { let best = null, bd = 1e9; for (const x of DATA.edl) { const len = x.src[1] - x.src[0]; for (const k of [0, len]) {} const s = (() => { let e = CUE.edl[0]; for (const y of CUE.edl) if (y.out <= ct + 1e-6) e = y; return e.src[0] + (ct - e.out); })(); const c = Math.min(Math.max(s, x.src[0]), x.src[1]), d = Math.abs(c - s); if (d < bd) { bd = d; best = x.out + (c - x.src[0]); } } return best; };
-  const cues = (await p.evaluate(() => window.CUES)).map(c => [inv(c[0]), ...c.slice(1)]).filter(c => c[0] >= T0 && c[0] < T1);
+  const cues = (await p.evaluate(() => window.CUES)).map(c => [inv(c[0]) + AVS, ...c.slice(1)]).filter(c => c[0] >= T0 && c[0] < T1);
   const A = R_('assets/audio');
   const inputs = ['-ss', String(T0), '-t', String(dur), '-i', BASE, '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'png', '-i', '-', '-ss', String(MUSIC.offset + T0), '-t', String(dur), '-i', path.join(A, MUSIC.file)];
   const filt = ['[0:v][1:v]overlay=0:0:format=auto,format=yuv420p[v]', `[2:a]volume=${MUSIC.gain},afade=t=in:d=1,afade=t=out:st=${Math.max(0, dur - 2)}:d=2[mu]`];
   cues.forEach((c, k) => { inputs.push('-i', path.join(A, 'sfx_' + c[1] + '.mp3')); const ms = Math.round((c[0] - T0) * 1000);
-    filt.push(`[${k + 3}:a]${c[3] ? `atrim=0:${c[3]},afade=t=out:st=${Math.max(0, c[3] - .15).toFixed(3)}:d=0.15,` : ''}volume=${c[2] || .4},adelay=${ms}|${ms}[s${k}]`); });
-  filt.push(`[0:a][mu]${cues.map((c, k) => `[s${k}]`).join('')}amix=inputs=${cues.length + 2}:normalize=0:duration=first,alimiter=limit=0.95[a]`);
+    filt.push(`[${k + 3}:a]${c[3] ? `atrim=0:${c[3]},afade=t=out:st=${Math.max(0, c[3] - .15).toFixed(3)}:d=0.15,` : ''}volume=${((c[2] || .4) * (+(args.sfxgain || 1))).toFixed(3)},adelay=${ms}|${ms}[s${k}]`); });
+  const vd = Math.round(AVS * 1000); filt.push(`[0:a]adelay=${vd}|${vd}[vo]`);
+  filt.push(`[vo][mu]${cues.map((c, k) => `[s${k}]`).join('')}amix=inputs=${cues.length + 2}:normalize=0:duration=first,alimiter=limit=0.95[a]`);
   const ff = spawn(F, ['-y', '-loglevel', 'error', ...inputs, '-filter_complex', filt.join(';'), '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', '-shortest', OUT], { stdio: ['pipe', 'inherit', 'inherit'] });
   const N0 = Math.round(T0 * FPS), N1 = Math.round(T1 * FPS), st = Date.now();
   for (let i = N0; i < N1; i++) { const buf = await shot(i / FPS); if (!ff.stdin.write(buf)) await new Promise(r => ff.stdin.once('drain', r));
