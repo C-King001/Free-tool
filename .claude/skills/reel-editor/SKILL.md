@@ -1,6 +1,6 @@
 ---
 name: reel-editor
-description: "Edits raw footage into finished vertical reels (Reels, TikTok, Shorts) in a numbered house style learned from real creators: cuts pauses and bad takes, places b-roll, adds captions, titles, number cards, flashes, zooms, colour, sound effects and music, and renders the MP4. Also studies a new creator's videos and saves them as a new style. Use when someone gives a video, voiceover or clips and says edit this, make a reel, use style 1, edit it like that creator, add captions and titles, cut my pauses; or gives a reference video and says add this style, study this edit, make this style 2."
+description: Edits raw footage into finished vertical reels (Reels, TikTok, Shorts) in a built-in house style, or in the style of any video the person drops in: it studies the reference (link or file), copies its captions, layout, pace and transitions onto their own footage, and saves it as a reusable style. Cuts pauses and bad takes, places b-roll, adds captions, titles, cards, zooms, colour, sound effects and music, and renders the MP4. Use when someone gives a video, voiceover or clips and says edit this, make a reel, use style 1, add captions, cut my pauses; or gives a video or link they like and says edit mine like this, copy this style, study this edit, save this style; or wants to share or install a style.
 ---
 
 # Reel editor
@@ -15,7 +15,16 @@ Talk like a friend who edits: short, plain words, no code or file talk unless as
 |---|---|---|
 | **style-1** Clean Aesthetic Tech | warm calm footage, tiny lowercase captions, big tight titles, coloured number cards | product round-ups, "3 things worth buying", numbered tips |
 
-If they name a style, use it. If not, pick the best fit, say which and why in one line, and carry on.
+`reel.py styles` lists these plus the person's own saved styles (marked `[yours]`).
+
+## Which way in
+
+- **They name a style:** use it.
+- **They give a video or link they like** ("edit mine like this", "copy this"): learn it first with [references/copy-a-style.md](references/copy-a-style.md), then edit their footage with it. It stays saved for next time.
+- **They give a video and no footage of their own:** learn and save the style, then ask for their footage.
+- **Only their own footage, no style named:** pick the best fit, say which and why in one line, mention once that they can also drop in any video they like, and carry on.
+- **Two videos and it isn't clear which is which:** ask which one is theirs.
+- **They want to pass a style on, or give you a style zip:** `reel.py share <style> --out <name>.zip`, `reel.py add <zip>`.
 
 ## First time on a computer
 
@@ -40,10 +49,6 @@ If they name a style, use it. If not, pick the best fit, say which and why in on
    Fix and preview again.
 7. **Render.** `reel.py render plan.json --out <name>.mp4` (`--draft` for a quick rough one).
 8. **Hand it over** with the length, the style, and anything they should check. You can't hear, so ask them to listen to the sound. Turn their notes into plan changes. If a note is about the style itself ("captions always bigger"), offer to save it into the style.
-
-## Adding a style
-
-When they give reference videos to learn from, follow [references/add-a-style.md](references/add-a-style.md).
 
 ## Honest limits
 

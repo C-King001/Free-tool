@@ -1,11 +1,17 @@
 # Reel editor
 
-A Claude skill that edits raw footage into finished reels, in house styles learned from real creators.
+A Claude skill that edits raw footage into finished reels, in built-in house styles or in the style of any video you like.
 
 **Install (Claude Code or the Code tab of the Claude desktop app):** drop `reel-editor.zip` into the chat and say *"Install this skill for all my projects, then run its setup."* Or unzip it into `~/.claude/skills/`. Start a new session afterwards.
 
-**Use:** give Claude your recording and clips and say *"Edit this in style 1."*
-**Add a style:** give it 2 to 4 videos by one creator and say *"Study these and add them as a new style."*
+**Two ways to use it**
+1. **Built-in style:** give Claude your recording and clips and say *"Edit this in style 1."*
+2. **Any video you like:** give it that video (link or file) plus your own footage and say *"Edit mine like this."* It studies the edit, copies it, and saves it under a name so you can use it again. More videos by the same creator make the copy better.
+
+**Share a style you saved:** *"Share my bold-captions style."* You get a small zip. The other person gives it to their Claude and says *"Add this style."*
+
+Your saved styles live outside the skill, in `~/.reel-editor/styles`, so updating the skill keeps them.
+Some links are blocked by the app they come from. Then save the video and give Claude the file.
 
 Needs Python 3.9 or newer. Editing runs on your computer: no API keys, nothing is uploaded except what Claude itself needs to see (stills and the transcript). The first transcription downloads a speech model.
 

@@ -22,14 +22,17 @@ Paths are relative to the plan. **Every `at` and `to` is in seconds on the final
 ```
 
 - **segments:** pieces of the *recording* to keep, in its own seconds. `draft` writes them. Changing them moves everything after, so settle the cut before placing things.
-- **fix:** wrong word to right word, one word each (`""` hides it from captions). **keep_case:** words that keep their capitals.
+- **fix:** wrong word to right word, one word each (`""` hides it from captions). **keep_case:** words that keep their capitals. **emphasis:** words that get the style's `emphasis_color`.
 - **shots:** each lasts until the next one starts. Start a shot 1 or 2 frames (0.05 s) before its word.
   - `src`: a clip, a picture, or `"voice"` (the talking recording, always in sync). `in`: where to start in the clip.
   - `move`: `none`, `push` (slow in), `pull` (slow out), `punch` (fast zoom in; `move_at` seconds into the shot), `punch_out`.
   - `zoom`, `cx`, `cy` frame it; a wide clip is cropped to vertical, so set `cx` to keep the subject in. `fit: "contain"` shows a whole screen recording. `speed`, `blur` (about 16), `grade` (0 to 1).
   - `caption_y`, `caption_x`, `caption_color`, `captions: false`.
+  - `enter`: how the shot arrives: `cut`, `fade`, `whip`, `zoom`, `white` (`enter_s` sets the seconds). Not to be confused with `in`.
+  - `layers`: videos or pictures on top of the shot, for split screens, picture in picture, logos and screenshots: `[{"src": "screen.mp4", "in": 2, "box": [0, 0, 1, 0.5], "radius": 30, "at": 0.5, "to": 3, "enter": "pop"}]`. `box` is x, y, width, height from 0 to 1; `at` and `to` count from the start of the shot; `src` can be `"voice"`; `fit: "contain"` shows all of it; `enter` is `cut`, `fade`, `pop`, `up`. Split screen: one layer in the top half, `"voice"` in the bottom half. See-through PNGs work.
+  - `frame`: the video in a window on a plain colour (see copy-a-style.md). For one shot, or for the whole plan.
   - In a card, `text_at`, `beats[].at` and `big_at` count from the start of the card.
-- **titles:** lines are bold, or `"w": "light"`; each may set `size`, `color`, `font`. Also `in` (`cut`, `fade`, `flicker`), `align: "left"` (then `x` is the left edge), `slant` (degrees), `track` (sticks to the scene), `behind` (the subject passes in front), `glow`, `opacity`. Without `to`, it stays until the shot ends.
+- **titles:** lines are bold, or `"w": "light"`; each may set `size`, `color`, `font`, `stroke`. Also `in` (`cut`, `fade`, `flicker`, `pop`, `up`), `align: "left"` (then `x` is the left edge), `slant` (degrees), `track` (sticks to the scene), `behind` (the subject passes in front), `glow`, `opacity`. Without `to`, it stays until the shot ends.
 - **flashes:** `detail` keeps dark print visible, `whole` flashes the full frame.
 - **sfx:** `whoosh click pop notify typing riser flash flicker`, or a file. A whoosh peaks and a riser ends at `at`. `len` in seconds, `gain` in dB.
 - **music:** sits well under the voice; `gain` moves it.

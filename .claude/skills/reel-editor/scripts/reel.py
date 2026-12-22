@@ -8,10 +8,15 @@
   script <plan.json>                            the edited script, with its times on the final timeline
   preview <plan.json> --at 1,3.5,8 | --every 1  contact sheet of the edit (look before rendering)
   render <plan.json> --out final.mp4 [--draft]  the finished reel
-  study <video|link> --out folder [--from 0 --to 60]    take a reference video apart to make a new style
+  study <video|link> --out folder [--from 0 --to 60]    take a reference video apart, or look closely at one moment
+  learn <video|link> [more] --name my-style     study videos and start a personal style from them
+  font "Montserrat" --weight 800 --style my-style       get a free Google font for a style
+  share <style> --out style.zip | add style.zip         hand a personal style to someone else, or install theirs
+Personal styles live in ~/.reel-editor/styles, so updating the skill never deletes them.
 """
-import argparse, glob, json, math, os, re, shutil, subprocess, sys, wave
+import argparse, glob, json, math, os, re, shutil, subprocess, sys, urllib.parse, urllib.request, wave, zipfile
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
+BUILTIN = os.path.join(ROOT, 'styles'); MINE = os.path.join(os.path.expanduser('~'), '.reel-editor', 'styles'); FONTS = [os.path.join(ROOT, 'assets', 'fonts')]
 def die(m): sys.exit('STOP: ' + m)
 try:
     import cv2, numpy as np
@@ -45,9 +50,10 @@ def rgb(h): h = h.lstrip('#'); return tuple(int(h[i:i + 2], 16) for i in (0, 2, 
 def ease(x): x = min(1, max(0, x)); return 1 - (1 - x) ** 3
 
 # ---------- words
-def cmd_words(o):
+def hear(file, model='small', lang='en'):
     from faster_whisper import WhisperModel
-    a = audio(o.file, 16000)
+    a = audio(file, 16000); o = argparse.Namespace(model=model, lang=lang)
+    if not len(a) or np.abs(a).max() < 1e-4: return [], lang
     try: m = WhisperModel(o.model, compute_type='int8')
     except Exception as e: die(f'the speech model could not download ({type(e).__name__}). It needs internet the first time.')
     n = 1600; r = np.sqrt((a[:len(a) // n * n].reshape(-1, n) ** 2).mean(1)); a = np.clip(a * min(20, .1 / (np.percentile(r, 90) + 1e-5)), -1, 1)   # quiet phone audio
@@ -56,20 +62,33 @@ def cmd_words(o):
         o.lang = lang; print(f'Language: {lang} ({pr:.0%} sure). Wrong? Name it, e.g. --lang en')
     segs, info = m.transcribe(a, word_timestamps=True, language=o.lang, condition_on_previous_text=False)
     W = [dict(a=round(w.start, 3), b=round(w.end, 3), w=w.word.strip()) for s in segs for w in s.words]
+    return W, info.language
+def cmd_words(o):
+    W, lang = hear(o.file, o.model, o.lang)
     if not W: die('no speech found in this file.')
     json.dump(W, open(o.out, 'w', encoding='utf8'), ensure_ascii=False, indent=0)
-    print(f'{len(W)} words, language {info.language} -> {o.out}')
+    print(f'{len(W)} words, language {lang} -> {o.out}')
     for i, w in enumerate(W): print(f"[{i}]{w['w']}", end='\n' if w['w'][-1] in '.?!' else ' ')
     print()
 
 # ---------- plan
+def style_dirs():
+    """personal styles and built-in ones, by name"""
+    return {os.path.basename(os.path.dirname(f)): os.path.dirname(f) for base in (BUILTIN, MINE) for f in sorted(glob.glob(os.path.join(base, '*', 'style.json')))}
 def style_of(name):
-    d = os.path.join(ROOT, 'styles', name)
-    if not os.path.isdir(d): die(f"no style '{name}'. There is: " + ', '.join(sorted(os.listdir(os.path.join(ROOT, 'styles')))))
-    return load(os.path.join(d, 'style.json'))
+    D = style_dirs()
+    if name not in D: die(f"no style '{name}'. There is: " + ', '.join(D))
+    fd = os.path.join(D[name], 'fonts')
+    if fd not in FONTS: FONTS.insert(0, fd)
+    st = load(os.path.join(D[name], 'style.json'))
+    if st.get('unfinished'): print(f"NOTE: style '{name}' is still a first draft: {st['unfinished']}")
+    return st
 def cmd_styles(o):
-    for d in sorted(glob.glob(os.path.join(ROOT, 'styles', '*', 'style.json'))):
-        s = load(d); print(f"{os.path.basename(os.path.dirname(d))}: {s['name']} - {s['for']}")
+    for n, d in style_dirs().items():
+        s = load(os.path.join(d, 'style.json')); print(f"{n}: {s['name']} - {s['for']}" + ('' if d.startswith(BUILTIN) else '  [yours]') + ('  [unfinished]' if s.get('unfinished') else ''))
+def clean_name(n):
+    n = re.sub(r'[^a-z0-9]+', '-', n.lower()).strip('-')
+    return n or die('give the style a name made of letters or numbers')
 def cmd_draft(o):
     W = load(o.words); st = style_of(o.style); gap = st['cut']['max_pause']; pad = st['cut']['pad']; drop = set()
     for r in (o.drop or '').split(','):
@@ -113,7 +132,8 @@ class Plan:
         if not s.shots or s.shots[0]['at'] > .001: die('the first shot must start at 0')
         for i, x in enumerate(s.shots):
             x['end'] = s.shots[i + 1]['at'] if i + 1 < len(s.shots) else s.dur
-            if check and 'src' in x and x['src'] != 'voice' and not os.path.exists(s.f(x['src'])): die(f"shot at {x['at']}: cannot find {x['src']}")
+            for y in [x] + x.get('layers', []):
+                if check and 'src' in y and y['src'] != 'voice' and not os.path.exists(s.f(y['src'])): die(f"shot at {x['at']}: cannot find {y['src']}")
         s.caps = s.captions()
     def f(s, p): return p if os.path.isabs(p) else os.path.join(s.dir, p)
     def src_time(s, t):
@@ -124,17 +144,19 @@ class Plan:
         c = s.st['caption']; fix = {k.lower(): v for k, v in s.p.get('fix', {}).items()}
         keep = {k.lower(): k for k in s.p.get('keep_case', []) + ['I', "I'm", "I've", "I'll", "I'd"]}
         keep.update({v.lower(): v for v in fix.values()})
+        case = c.get('case') or ('lower' if c.get('lowercase') else 'keep'); em = {k.lower() for k in s.p.get('emphasis', [])}
         cuts = [x['at'] for x in s.shots]; out = []; cur = []
         def flush():
-            if cur: out.append(dict(a=cur[0]['a'], b=cur[-1]['b'], text=' '.join(x['t'] for x in cur))); cur.clear()
+            if cur: out.append(dict(a=cur[0]['a'], b=cur[-1]['b'], text=' '.join(x['t'] for x in cur), ws=[(x['a'], x['t'], x['em']) for x in cur])); cur.clear()
         for w in s.words:
             bare = re.sub(r'^[^\w$£€%]+|[^\w%]+$', '', w['w']); end = bool(re.search(r'[.,?!;:]$', w['w'])); low = bare.lower()
             t = fix.get(low, bare)
             if t == '' : continue
-            t = keep.get(t.lower(), t.lower() if c['lowercase'] else t)
+            t = t.upper() if case == 'upper' else keep.get(t.lower(), t.lower() if case == 'lower' else t)
+            if c.get('punctuation') and end: t += w['w'][-1]
             if cur and (len(cur) >= c['max_words'] or len(' '.join(x['t'] for x in cur)) + 1 + len(t) > c['max_chars'] or w['a'] - cur[-1]['b'] > .4
                         or any(cur[0]['a'] + .12 < k <= w['a'] + .05 for k in cuts)): flush()
-            cur.append(dict(w, t=t))
+            cur.append(dict(w, t=t, em=low in em))
             if end: flush()
         flush()
         for i, x in enumerate(out):                       # hold each one until the next, so the screen never blinks
@@ -153,9 +175,9 @@ _fonts = {}
 def font(w, size):
     k = (w, round(size))
     if k not in _fonts:
-        for f in (w, os.path.join(ROOT, 'assets', 'fonts', w + '.ttf')):
-            if os.path.exists(f): _fonts[k] = ImageFont.truetype(f, k[1]); break
-        else: die(f'no font {w} in assets/fonts')
+        for f in [w] + [os.path.join(d, w + e) for d in FONTS for e in ('.ttf', '.otf')]:
+            if os.path.isfile(f): _fonts[k] = ImageFont.truetype(f, k[1]); break
+        else: die(f'no font {w}. Get it with: reel.py font "Family Name" --weight 700 --style <style>')
     return _fonts[k]
 def text_width(t, f, tr): return sum(f.getlength(c) for c in t) + tr * f.size * (len(t) - 1)
 def draw_text(d, x, y, t, f, tr, fill):
@@ -163,6 +185,40 @@ def draw_text(d, x, y, t, f, tr, fill):
     for i, c in enumerate(t):
         d.text((x, y), c, font=f, fill=fill, anchor='ls')
         x += (f.getlength(t[i:i + 2]) - f.getlength(t[i + 1]) if i + 1 < len(t) else 0) + tr * f.size
+def rich_text(rows, W, H, cx, cy, u, c):
+    """caption looks beyond plain words. rows: [[(word, colour, box colour or None)]]; c: font size tracking leading stroke shadow box"""
+    tr = c.get('tracking', 0); pad = c.get('box', {}).get('pad', .22) if c.get('box') else c.get('word_pad', .16); mk = lambda: Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    def wide(r, f): return sum(text_width(w, f, tr) for w, _, _ in r) + (len(r) - 1) * f.size * c.get('space', .26)
+    f = font(c['font'], c['size'] * u); f = font(c['font'], f.size * min(1, .9 * W / max(wide(r, f) for r in rows))); z = f.size; lead = z * c.get('leading', 1.1)
+    cap = -f.getbbox('H', anchor='ls')[1]; y = cy * H + cap / 2 - lead * (len(rows) - 1) / 2; back, ink, edge = mk(), mk(), mk(); db_, di, de = map(ImageDraw.Draw, (back, ink, edge)); st = c.get('stroke')
+    for r in rows:
+        w = wide(r, f); x = cx * W - w / 2; b = c.get('box'); p = pad * z
+        if b: db_.rounded_rectangle([x - p, y - cap - p, x + w + p, y + p], b.get('radius', .2) * z, fill=rgb(b['color']) + (int(255 * b.get('opacity', 1)),))
+        for t, col, bx in r:
+            tw = text_width(t, f, tr)
+            if bx: q = c.get('word_pad', .16) * z; db_.rounded_rectangle([x - q, y - cap - q, x + tw + q, y + q], .18 * z, fill=rgb(bx) + (255,))
+            xx = x
+            for i, ch in enumerate(t):
+                if st: de.text((xx, y), ch, font=f, fill=rgb(st['color']) + (255,), anchor='ls', stroke_width=max(1, round(st['w'] * z)), stroke_fill=rgb(st['color']) + (255,))
+                di.text((xx, y), ch, font=f, fill=rgb(col) + (255,), anchor='ls')
+                xx += (f.getlength(t[i:i + 2]) - f.getlength(t[i + 1]) if i + 1 < len(t) else 0) + tr * z
+            x += tw + z * c.get('space', .26)
+        y += lead
+    words = Image.alpha_composite(edge, ink); sh = c.get('shadow')
+    if sh:
+        g = Image.new('RGBA', (W, H), rgb(sh.get('color', '#000000')) + (0,)); al = Image.new('L', (W, H), 0); al.paste(words.getchannel('A'), (0, round(sh.get('y', .04) * z)))
+        g.putalpha(al.filter(ImageFilter.GaussianBlur(max(.1, sh.get('blur', .12) * z))).point(lambda v: int(min(255, v * sh.get('opacity', .6) * 1.4)))); words = Image.alpha_composite(g, words)
+    return np.asarray(Image.alpha_composite(back, words))
+def arrive(im, how, q, W, H, cx, cy, where):
+    """entrances shared by captions, titles and layers -> (picture, opacity)"""
+    if how == 'cut': return im, 1
+    if how == 'fade': return im, min(1, q / .2 + .2)
+    if how == 'pop': k = min(1, q / .2); z = .7 + .38 * ease(k / .6) if k < .6 else 1.08 - .08 * (k - .6) / .4; op = min(1, .5 + q / .08); dy = 0
+    elif how == 'up': z = 1; k = ease(q / .25); op = min(1, .2 + q / .15); dy = (1 - k) * .03 * H
+    else: die(f'{where}: in is cut, fade, pop or up')
+    if z == 1 and not dy: return im, op
+    M = np.float32([[z, 0, cx * W * (1 - z)], [0, z, cy * H * (1 - z) + dy]]); pm = im.astype(np.float32); pm[..., :3] *= pm[..., 3:] / 255; pm = cv2.warpAffine(pm, M, (W, H))
+    a = np.maximum(pm[..., 3:], 1e-3); pm[..., :3] = np.clip(pm[..., :3] * 255 / a, 0, 255); return pm.astype(np.uint8), op
 def text_block(lines, W, H, cx, cy, u, align='center', glow=0, max_w=.86):
     """lines: [{text, font, size, color, tracking, leading, gap}] -> RGBA picture the size of the frame"""
     im = Image.new('RGBA', (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im); rows = []; y = 0
@@ -172,6 +228,9 @@ def text_block(lines, W, H, cx, cy, u, align='center', glow=0, max_w=.86):
     top = rows[0][1].size * .28; off = cy * H - (y + top) / 2
     for l, f, by in rows:
         w = text_width(l['text'], f, l['tracking']); x = cx * W - (w / 2 if align == 'center' else 0)
+        if l.get('stroke'):
+            xx = x; k = l['stroke']
+            for i, ch in enumerate(l['text']): d.text((xx, by + off), ch, font=f, fill=k['color'], anchor='ls', stroke_width=max(1, round(k['w'] * f.size)), stroke_fill=k['color']); xx += (f.getlength(l['text'][i:i + 2]) - f.getlength(l['text'][i + 1]) if i + 1 < len(l['text']) else 0) + l['tracking'] * f.size
         draw_text(d, x, by + off, l['text'], f, l['tracking'], rgb(l['color']) + (255,))
     if glow:
         g = im.filter(ImageFilter.GaussianBlur(glow * u)); g.putalpha(g.getchannel('A').point(lambda v: int(v * .7))); im = Image.alpha_composite(g, im)
@@ -226,7 +285,7 @@ class Reader:
         if s.fr is None: die(f'{s.path} has no picture at {t:.2f} s')
         return s.fr
 class Still:
-    def __init__(s, path): s.fr = np.asarray(Image.open(path).convert('RGB'))
+    def __init__(s, path): im = Image.open(path); im = im.convert('RGBA'); a = np.asarray(im); s.fr = a[..., :3].copy(); s.alpha = a[..., 3].copy() if a[..., 3].min() < 255 else None
     def at(s, t): return s.fr
 def frame_to(fr, W, H, zoom, cx, cy, fit):
     h, w = fr.shape[:2]
@@ -258,12 +317,50 @@ class Renderer:
         elif mv in ('punch', 'punch_out'):
             e = ease((q - x.get('move_at', 0)) / M['punch_s']); z *= 1 + M['punch'] * (e if mv == 'punch' else 1 - e)
         elif mv != 'none': die(f"shot at {x['at']}: no move '{mv}' (none, push, pull, punch, punch_out)")
-        fr = frame_to(s.reader(x).at(T), s.W, s.H, z, x.get('cx', .5), x.get('cy', .5), x.get('fit', 'cover'))
+        wd = x.get('frame', s.p.p.get('frame', s.st.get('frame'))); W, H = (round(wd['box'][2] * s.W), round(wd['box'][3] * s.H)) if wd else (s.W, s.H)
+        fr = frame_to(s.reader(x).at(T), W, H, z, x.get('cx', .5), x.get('cy', .5), x.get('fit', 'cover'))
         g = x.get('grade', s.p.p.get('grade', s.st['grade']['strength']))
         key = ('lut', g); lut = s.cache.setdefault(key, grade_lut(s.st['grade'], g))
         if lut is not None: fr = apply_grade(fr, lut, 1 - (1 - s.st['grade']['sat']) * g)
         if blur: fr = cv2.GaussianBlur(fr, (0, 0), blur * s.u)
+        if wd:                                               # the video sits in a window on a plain background
+            k = ('win', id(x))
+            if k not in s.cache:
+                m = Image.new('L', (W, H), 0); ImageDraw.Draw(m).rounded_rectangle([0, 0, W - 1, H - 1], wd.get('radius', 0) * s.u, fill=255); s.cache[k] = np.asarray(m)[..., None] / 255.
+            full = np.empty((s.H, s.W, 3), np.uint8); full[:] = rgb(wd.get('color', '#000000')); y0, x0 = round(wd['box'][1] * s.H), round(wd['box'][0] * s.W); hh, ww = min(H, s.H - y0), min(W, s.W - x0); a = s.cache[k][:hh, :ww]
+            full[y0:y0 + hh, x0:x0 + ww] = fr[:hh, :ww] * a + full[y0:y0 + hh, x0:x0 + ww] * (1 - a); return full
         return fr.copy() if not fr.flags.writeable else fr
+    def layers(s, fr, x, t):
+        for l in x.get('layers', []):
+            a = x['at'] + l.get('at', 0); e = x['at'] + l['to'] if 'to' in l else x['end']
+            if not a <= t + 1e-6 < e: continue
+            bx, by, bw, bh = l['box']; w, h = max(2, round(bw * s.W)), max(2, round(bh * s.H)); src = s.reader(l); still = isinstance(src, Still)
+            raw = src.at(s.p.src_time(t) if l['src'] == 'voice' else l.get('in', 0) + (t - a) * l.get('speed', 1)); al = src.alpha if still else None; fit = l.get('fit', 'cover')
+            if fit == 'contain':                             # the whole picture, no bars: the box shrinks to it
+                k = min(w / raw.shape[1], h / raw.shape[0]); nw, nh = max(1, round(raw.shape[1] * k)), max(1, round(raw.shape[0] * k)); ox, oy = (w - nw) // 2, (h - nh) // 2; w, h = nw, nh
+            else: ox = oy = 0
+            cut = lambda z: frame_to(z, w, h, l.get('zoom', 1), l.get('cx', .5), l.get('cy', .5), 'cover'); pic = cut(raw)
+            g = l.get('grade', 0 if still else s.p.p.get('grade', s.st['grade']['strength'])); lut = grade_lut(s.st['grade'], g)
+            if lut is not None: pic = apply_grade(pic, lut, 1 - (1 - s.st['grade']['sat']) * g)
+            m = Image.new('L', (w, h), 0 if l.get('radius') else 255)
+            if l.get('radius'): ImageDraw.Draw(m).rounded_rectangle([0, 0, w - 1, h - 1], l['radius'] * s.u, fill=255)
+            m = np.asarray(m)
+            if al is not None: m = (m * (cut(np.dstack([al] * 3))[..., 0] / 255.)).astype(np.uint8)
+            full = Image.new('RGBA', (s.W, s.H), (0, 0, 0, 0)); full.paste(Image.fromarray(np.dstack([pic, m])), (round(bx * s.W) + ox, round(by * s.H) + oy))
+            im, op = arrive(np.asarray(full), l.get('enter', 'cut'), t - a, s.W, s.H, bx + bw / 2, by + bh / 2, 'layer'); fr = over(fr, im, op)
+        return fr
+    def scene(s, x, t):
+        fr = s.layers(s.picture(x, t), x, t); how = x.get('enter', 'cut'); q = t - x['at']; i = s.p.shots.index(x)
+        L = x.get('enter_s', {'cut': 0, 'fade': .35, 'whip': .3, 'zoom': .3, 'white': .25}.get(how))
+        if L is None: die(f"shot at {x['at']}: enter is cut, fade, whip, zoom or white")
+        if how == 'cut' or q >= L or not i: return fr
+        k = (q + 1 / s.p.fps) / (L + 1 / s.p.fps)
+        if how == 'white': return cv2.addWeighted(fr, k, np.full_like(fr, 255), 1 - k, 0)
+        if how == 'zoom':
+            fr = frame_to(fr, s.W, s.H, 1 + .35 * (1 - ease(k)), .5, .5, 'cover'); b = int(22 * s.u * (1 - k)); return cv2.GaussianBlur(fr, (0, 0), b) if b > 1 else fr
+        y = s.p.shots[i - 1]; old = s.layers(s.picture(y, t), y, t)
+        if how == 'fade': return cv2.addWeighted(fr, k, old, 1 - k, 0)
+        d = int(round(ease(k) * s.W)); fr = np.concatenate([old, fr], 1)[:, d:d + s.W]; b = int(160 * s.u * (1 - k)); return cv2.blur(fr, (b, 1)) if b > 1 else fr.copy()
     def lines(s, ls, role):
         out = []
         for i, l in enumerate(ls):
@@ -305,8 +402,9 @@ class Renderer:
         op = ti.get('opacity', c['opacity'])
         if how == 'fade': op *= min(1, (q + 1 / s.p.fps) / c['fade_s'])
         elif how == 'flicker': op *= c['flicker'][min(f, len(c['flicker']) - 1)]
-        elif how != 'cut': die(f"title at {ti['at']}: in is cut, fade or flicker")
         im = s.block(('t', id(ti)), s.lines(ti['lines'], 'title'), s.W, s.H, ti.get('x', .5), ti.get('y', c['y']), s.u, align=ti.get('align', 'center'), glow=ti.get('glow', 0))
+        if how in ('pop', 'up'): im, k = arrive(im, how, q, s.W, s.H, ti.get('x', .5), ti.get('y', c['y']), ''); op *= k
+        elif how not in ('cut', 'fade', 'flicker'): die(f"title at {ti['at']}: in is cut, fade, flicker, pop or up")
         M = np.eye(3)
         if ti.get('slant'):                                  # lean the baseline along the wall, letters stay upright
             sl = math.tan(math.radians(ti['slant'])); M = np.array([[1, 0, 0], [sl, 1, -sl * ti.get('x', .5) * s.W], [0, 0, 1]], float)
@@ -337,10 +435,24 @@ class Renderer:
             w = text_width(k['text'], font(c['font'], c['size'] * s.u), c['tracking']); a = s.raw[int((y - .015) * s.H):int((y + .015) * s.H), int(max(0, cx * s.W - w / 2)):int(cx * s.W + w / 2)]
             s.cache[('ink', k['a'], y)] = c['dark'] if a.size and (a.mean(2) > 165).mean() > .5 else c['color']
         ink = x.get('caption_color', s.cache[('ink', k['a'], y)])
+        if any(c.get(n) for n in ('stroke', 'shadow', 'box', 'highlight', 'highlight_box', 'emphasis_color', 'build', 'rows')) or c.get('in', 'cut') != 'cut':
+            if c.get('stroke') or c.get('box'): ink = x.get('caption_color', c['color'])
+            on = max([i for i, w in enumerate(k['ws']) if w[0] <= t + 1e-6] or [0]); live = on if c.get('highlight') or c.get('highlight_box') or c.get('build') else 0; key = ('r', k['a'], live, y, cx, ink)
+            if key not in s.cache:
+                hb = c.get('highlight_box'); it = [(w, (c.get('highlight') or ink) if i == on and (c.get('highlight') or hb) else c.get('emphasis_color', ink) if em else ink, hb if i == on else None) for i, (_, w, em) in enumerate(k['ws'])]
+                n = max(1, min(c.get('rows', 1), len(it))); tot = sum(len(w[0]) for w in it); rows = [[] for _ in range(n)]; run_ = 0
+                for w in it: rows[min(n - 1, int((run_ + len(w[0]) / 2) / tot * n))].append(w); run_ += len(w[0])
+                rows = [r for r in rows if r]
+                if c.get('build'):                       # words appear as they are said
+                    seen = 0; keep = []
+                    for r in rows: keep.append([w for i, w in enumerate(r) if seen + i <= on]); seen += len(r)
+                    rows = [r for r in keep if r]
+                s.cache[key] = rich_text(rows, s.W, s.H, cx, y, s.u, c)
+            im, op = arrive(s.cache[key], c.get('in', 'cut'), t - k['a'], s.W, s.H, cx, y, 'caption'); return over(fr, im, op)
         im = s.block(('c', k['text'], y, cx, ink), [dict(text=k['text'], font=c['font'], size=c['size'], color=ink, tracking=c['tracking'])], s.W, s.H, cx, y, s.u)
         return over(fr, im)
     def frame(s, t):
-        x = s.p.shot(t); fr = s.picture(x, t); s.raw = fr
+        x = s.p.shot(t); fr = s.scene(x, t); s.raw = fr
         now = lambda k: [e for e in s.p.p.get(k, []) if e['at'] <= t + 1e-6 < e.get('to', e['at'] + s.st['flash']['s'])]
         tis, fl = now('titles'), now('flashes'); mask = subject(fr) if fl or any(i.get('behind') for i in tis) else None
         if tis: s.raw = fr.copy()
@@ -436,6 +548,62 @@ def cmd_study(o):
     r = dict(file=src, size=[m['w'], m['h']], fps=round(m['fps'], 2), studied=[a, round(b, 2)], cuts=cuts, cuts_per_minute=round(len(cuts) / d * 60, 1), average_shot=round(d / (len(cuts) + 1), 2), colours=col)
     json.dump(r, open(os.path.join(o.out, f'study_{tag}.json'), 'w'), indent=1); print(json.dumps(r)); print(f'{math.ceil(len(tiles) / per)} sheets in {o.out}')
 
+def cmd_learn(o):
+    """does the measuring; the eye work (type, colours, moves) is for whoever reads the sheets"""
+    n = clean_name(o.name); d = os.path.join(MINE, n); work = o.out or os.path.join(os.path.expanduser('~'), '.reel-editor', 'study', n)
+    if n in style_dirs() and not o.force: die(f"there is already a style '{n}'. Pick another name, or --force to start it over.")
+    R = []
+    for i, f in enumerate(o.files, 1):
+        w = os.path.join(work, f'ref{i}'); print(f'\n== video {i} of {len(o.files)}', flush=True)
+        cmd_study(argparse.Namespace(file=f, out=w, start=0, end=o.max, fps=2, threshold=22)); src = os.path.join(w, 'reference.mp4') if f.startswith('http') else f
+        r = load(max(glob.glob(os.path.join(w, 'study_*.json')), key=os.path.getmtime)); W, _ = hear(src, lang=o.lang); W = [x for x in W if x['a'] < r['studied'][1]]; json.dump(W, open(os.path.join(w, 'words.json'), 'w', encoding='utf8'), ensure_ascii=False)
+        gaps = sorted(b['a'] - a['b'] for a, b in zip(W, W[1:])); talk = sum(x['b'] - x['a'] for x in W) + sum(g for g in gaps if g < 1)
+        r.update(words=len(W), words_per_minute=round(len(W) / talk * 60) if talk > 1 else 0, longest_usual_pause=round(gaps[int(len(gaps) * .95)], 2) if len(gaps) > 5 else None); R.append(r)
+        c = cv2.VideoCapture(src); T = [x['a'] + .15 for x in W[::max(1, len(W) // 7)]][:8] or list(np.linspace(.5, r['studied'][1] - .5, 8)); os.makedirs(os.path.join(w, 'full'), exist_ok=True)
+        for t in T:
+            c.set(cv2.CAP_PROP_POS_MSEC, t * 1000); ok, fr = c.read()
+            if ok: cv2.imwrite(os.path.join(w, 'full', f'{t:06.2f}.jpg'), fr)
+        c.release(); print('said: ' + ' '.join(x['w'] for x in W))
+    st = load(os.path.join(BUILTIN, 'style-1', 'style.json')); fps = min((24, 25, 30), key=lambda v: abs(v - (np.median([r['fps'] for r in R]) if np.median([r['fps'] for r in R]) < 45 else 30)))
+    ps = [r['longest_usual_pause'] for r in R if r['longest_usual_pause'] is not None]
+    st.update(name=o.name, fps=fps, unfinished='pace and pauses are measured, but type, colours and moves are still copied from style-1. Read the sheets, set them, then delete this line.'); st['for'] = 'fill in: what kind of video this suits'
+    st['cut']['max_pause'] = round(min(.6, max(.12, float(np.median(ps)))), 2) if ps else .32; st['grade']['strength'] = 0
+    st['measured'] = [{k: r[k] for k in ('cuts_per_minute', 'average_shot', 'words_per_minute', 'longest_usual_pause', 'fps', 'colours')} for r in R]
+    os.makedirs(os.path.join(d, 'fonts'), exist_ok=True); json.dump(st, open(os.path.join(d, 'style.json'), 'w', encoding='utf8'), indent=1, ensure_ascii=False)
+    print(f'\nStarted style {n}: {d}\nSheets, full-size stills and words: {work}\nNext: references/copy-a-style.md, step 2')
+def cmd_font(o):
+    D = style_dirs()
+    if o.style not in D: die(f"no style '{o.style}'")
+    get = lambda u: urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'curl/8'}), timeout=40).read()
+    try: css = get('https://fonts.googleapis.com/css2?family=' + urllib.parse.quote_plus(o.family) + f':wght@{o.weight}').decode(); u = re.search(r'url\((https://fonts\.gstatic\.com/[^)]+\.ttf)\)', css); data = get(u.group(1))
+    except Exception as e: die(f'Google Fonts did not give "{o.family}" in weight {o.weight} ({e}). Check the spelling, or try 400 or 700.')
+    n = re.sub(r'\W', '', o.family) + f'-{o.weight}'; d = os.path.join(D[o.style], 'fonts'); os.makedirs(d, exist_ok=True); p = os.path.join(d, n + '.ttf'); open(p, 'wb').write(data)
+    ImageFont.truetype(p, 20); print(f'"font": "{n}"  ({o.family}, from Google Fonts, free to use)')
+KIND = ('.json', '.md', '.ttf', '.otf', '.txt')
+def cmd_share(o):
+    D = style_dirs()
+    if o.style not in D: die(f"no style '{o.style}'. There is: " + ', '.join(D))
+    out = o.out or o.style + '.zip'; d = D[o.style]
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(glob.glob(os.path.join(d, '**', '*'), recursive=True)):
+            if os.path.isfile(f) and f.lower().endswith(KIND): z.write(f, o.style + '/' + os.path.relpath(f, d).replace('\\', '/'))
+    print(f'{out}: send it to anyone who has this skill. They say "add this style".')
+def cmd_add(o):
+    try: z = zipfile.ZipFile(o.zip)
+    except (OSError, zipfile.BadZipFile): die(f'{o.zip} is not a style zip')
+    F = [i for i in z.infolist() if not i.is_dir() and '__MACOSX' not in i.filename]; top = {i.filename.split('/')[0] for i in F}
+    if len(top) != 1 or not any(i.filename.count('/') == 1 and i.filename.endswith('/style.json') for i in F): die('this zip is not a style made with "share"')
+    n = clean_name(top.pop()); d = os.path.join(MINE, n)
+    if n in style_dirs() and not o.force: die(f"you already have a style '{n}'. --force replaces it if it is one of yours.")
+    if sum(i.file_size for i in F) > 60e6: die('this zip is far too big for a style')
+    try: json.loads(z.read(next(i for i in F if i.filename.count('/') == 1 and i.filename.endswith('/style.json'))))
+    except ValueError: die('the style.json in this zip is broken')
+    for i in F:                                            # only numbers, notes and fonts, and only inside the style's folder
+        rel = i.filename.split('/')[1:]
+        if not i.filename.lower().endswith(KIND) or any(x in ('', '.', '..') or '\\' in x or ':' in x for x in rel): print('left out ' + i.filename); continue
+        p = os.path.join(d, *rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'wb').write(z.read(i))
+    print(f'Added. Use it with: style {n}')
+
 def cmd_check(o):
     import importlib; ok = True
     for m in ('numpy', 'cv2', 'PIL', 'onnxruntime', 'faster_whisper'):
@@ -453,4 +621,8 @@ if __name__ == '__main__':
     q = S.add_parser('preview'); q.add_argument('plan'); q.add_argument('--at'); q.add_argument('--every', type=float); q.add_argument('--out')
     q = S.add_parser('render'); q.add_argument('plan'); q.add_argument('--out', required=True); q.add_argument('--draft', action='store_true')
     q = S.add_parser('study'); q.add_argument('file'); q.add_argument('--out', required=True); q.add_argument('--from', dest='start', type=float, default=0); q.add_argument('--to', dest='end', type=float); q.add_argument('--fps', type=float, default=2); q.add_argument('--threshold', type=float, default=22)
+    q = S.add_parser('learn'); q.add_argument('files', nargs='+'); q.add_argument('--name', required=True); q.add_argument('--out'); q.add_argument('--lang', default='en'); q.add_argument('--max', type=float, default=90, help='seconds of each video to study'); q.add_argument('--force', action='store_true')
+    q = S.add_parser('font'); q.add_argument('family'); q.add_argument('--weight', type=int, default=700); q.add_argument('--style', required=True)
+    q = S.add_parser('share'); q.add_argument('style'); q.add_argument('--out')
+    q = S.add_parser('add'); q.add_argument('zip'); q.add_argument('--force', action='store_true')
     o = P.parse_args(); globals()['cmd_' + o.cmd](o)
