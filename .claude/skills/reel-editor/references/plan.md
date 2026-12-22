@@ -28,12 +28,18 @@ Paths are relative to the plan. **Every `at` and `to` is in seconds on the final
   - `move`: `none`, `push` (slow in), `pull` (slow out), `punch` (fast zoom in; `move_at` seconds into the shot), `punch_out`.
   - `zoom`, `cx`, `cy` frame it; a wide clip is cropped to vertical, so set `cx` to keep the subject in. `fit: "contain"` shows a whole screen recording. `speed`, `blur` (about 16), `grade` (0 to 1).
   - `caption_y`, `caption_x`, `caption_color`, `captions: false`.
-  - `enter`: how the shot arrives: `cut`, `fade`, `whip`, `zoom`, `white` (`enter_s` sets the seconds). Not to be confused with `in`.
+  - `enter`: how the shot arrives: `cut`, `fade`, `whip`, `slide` (old and new side by side, 1.2 s), `zoom`, `white` (`enter_s` sets the seconds). Not to be confused with `in`.
+  - `keys`: the camera travels over the picture, best for screen recordings: `[{"at": 0, "cx": 0.2}, {"at": 2.4, "cx": 0.7, "cy": 0.4, "zoom": 1.5}]`. Seconds from the start of the shot; each move takes `s` seconds (0.35).
+  - `"card": "blank"`: a plain page (`color`, cream by default) to put `layers` and titles on. Add `"captions": true` to keep captions.
   - `layers`: videos or pictures on top of the shot, for split screens, picture in picture, logos and screenshots: `[{"src": "screen.mp4", "in": 2, "box": [0, 0, 1, 0.5], "radius": 30, "at": 0.5, "to": 3, "enter": "pop"}]`. `box` is x, y, width, height from 0 to 1; `at` and `to` count from the start of the shot; `src` can be `"voice"`; `fit: "contain"` shows all of it; `enter` is `cut`, `fade`, `pop`, `up`. Split screen: one layer in the top half, `"voice"` in the bottom half. See-through PNGs work.
   - `frame`: the video in a window on a plain colour (see copy-a-style.md). For one shot, or for the whole plan.
   - In a card, `text_at`, `beats[].at` and `big_at` count from the start of the card.
-- **titles:** lines are bold, or `"w": "light"`; each may set `size`, `color`, `font`, `stroke`. Also `in` (`cut`, `fade`, `flicker`, `pop`, `up`), `align: "left"` (then `x` is the left edge), `slant` (degrees), `track` (sticks to the scene), `behind` (the subject passes in front), `glow`, `opacity`. Without `to`, it stays until the shot ends.
-- **flashes:** `detail` keeps dark print visible, `whole` flashes the full frame.
+  - `sound`: keep the clip's own sound, in dB (`0`, `-10`), for unboxings and hands-on shots. Normal speed only.
+- **No voice at all** (unboxing, montage): leave out `voice`, `words` and `segments`, and set `"length"` in seconds.
+- **titles:** lines are bold, or `"w": "light"`; each may set `size`, `color`, `font`, `stroke`. Also `in` (`cut`, `fade`, `flicker`, `type` (typed letter by letter, `cps` 32), `random` (letters fade in in random order), `blur`, `pop`, `up`), `out` (`cut`, `fade`, `blur`, `random`), `align: "left"` (then `x` is the left edge), `slant` (degrees), `track` (sticks to the scene), `behind` (the subject passes in front), `glow`, `opacity`. A line may also have its own `at` (seconds after the title starts, so each line lands on its word), `x` (words stepping down like stairs) and `space` (wide gaps between words, about 1). Without `to`, it stays until the shot ends.
+- **flashes:** `detail` keeps dark print visible, `whole` flashes the full frame, `box: [x, y, w, h]` flashes only the object inside it, `glow: "#colour"` adds a coloured edge, `blink: true` makes it blink.
+- **spots:** `[{"at": 3, "to": 5, "box": [0.1, 0.6, 0.8, 0.1], "dim": 0.55}]` darkens everything except the box, to point at a button.
+- **popups:** a phone notification, or `{"kind": "search", "text": "random fade-in", "at": 4, "to": 6, "y": 0.3, "w": 0.52}` for a search bar that types.
 - **sfx:** `whoosh click pop notify typing riser flash flicker`, or a file. A whoosh peaks and a riser ends at `at`. `len` in seconds, `gain` in dB.
 - **music:** sits well under the voice; `gain` moves it.
 - **override:** change style numbers for this video only: `"override": {"caption": {"size": 52}}`. Card colour per card: `"color": "#..."`.

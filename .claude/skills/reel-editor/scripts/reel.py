@@ -47,6 +47,7 @@ def meta(path):
     fps = c.get(cv2.CAP_PROP_FPS) or 30; n = c.get(cv2.CAP_PROP_FRAME_COUNT); w, h = c.get(3), c.get(4); c.release()
     return dict(fps=fps, dur=n / fps, w=int(w), h=int(h))
 def rgb(h): h = h.lstrip('#'); return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+def smooth(x): x = min(1, max(0, x)); return x * x * (3 - 2 * x)
 def ease(x): x = min(1, max(0, x)); return 1 - (1 - x) ** 3
 
 # ---------- words
@@ -117,13 +118,13 @@ class Plan:
             if isinstance(v, dict) and isinstance(s.st.get(k), dict): s.st[k].update(v)
             else: s.st[k] = v
         s.W, s.H = s.p.get('size', [1080, 1920]); s.fps = s.p.get('fps', s.st['fps']); s.u = s.W / 1080
-        s.seg = s.p['segments']; s.off = []; t = 0
+        s.seg = s.p.get('segments') or [[0, s.p['length'] if 'length' in s.p else die('a video without a voice needs "length" in seconds')]]; s.off = []; t = 0
         for a, b in s.seg:
             if b <= a: die(f'segment [{a}, {b}] is empty')
             s.off.append(t); t += b - a
         s.voice_len = t; s.dur = t + s.p.get('tail', 0)
         s.words = []
-        for w in load(s.f(s.p['words'])):
+        for w in load(s.f(s.p['words'])) if s.p.get('words') else []:
             for (a, b), o in zip(s.seg, s.off):
                 m = (w['a'] + w['b']) / 2
                 if a <= m < b: s.words.append(dict(a=max(0, w['a'] - a) + o, b=min(w['b'], b) - a + o, w=w['w'])); break
@@ -133,6 +134,7 @@ class Plan:
         for i, x in enumerate(s.shots):
             x['end'] = s.shots[i + 1]['at'] if i + 1 < len(s.shots) else s.dur
             for y in [x] + x.get('layers', []):
+                if check and y.get('src') == 'voice' and not s.p.get('voice'): die(f"shot at {x['at']}: this video has no voice recording, so src cannot be 'voice'")
                 if check and 'src' in y and y['src'] != 'voice' and not os.path.exists(s.f(y['src'])): die(f"shot at {x['at']}: cannot find {y['src']}")
         s.caps = s.captions()
     def f(s, p): return p if os.path.isabs(p) else os.path.join(s.dir, p)
@@ -179,12 +181,13 @@ def font(w, size):
             if os.path.isfile(f): _fonts[k] = ImageFont.truetype(f, k[1]); break
         else: die(f'no font {w}. Get it with: reel.py font "Family Name" --weight 700 --style <style>')
     return _fonts[k]
-def text_width(t, f, tr): return sum(f.getlength(c) for c in t) + tr * f.size * (len(t) - 1)
-def draw_text(d, x, y, t, f, tr, fill):
+def text_width(t, f, tr, space=0): return sum(f.getlength(c) for c in t) + tr * f.size * (len(t) - 1) + space * f.size * t.count(' ')
+def draw_text(d, x, y, t, f, tr, fill, space=0, alpha=None):
     """letter by letter with tracking, keeping the font's own kerning; x is the left edge, y the baseline"""
     for i, c in enumerate(t):
-        d.text((x, y), c, font=f, fill=fill, anchor='ls')
-        x += (f.getlength(t[i:i + 2]) - f.getlength(t[i + 1]) if i + 1 < len(t) else 0) + tr * f.size
+        a = 1 if alpha is None else alpha[i]
+        if a > 0: d.text((x, y), c, font=f, fill=fill[:3] + (int(fill[3] * a),), anchor='ls')
+        x += (f.getlength(t[i:i + 2]) - f.getlength(t[i + 1]) if i + 1 < len(t) else 0) + tr * f.size + (space * f.size if c == ' ' else 0)
 def rich_text(rows, W, H, cx, cy, u, c):
     """caption looks beyond plain words. rows: [[(word, colour, box colour or None)]]; c: font size tracking leading stroke shadow box"""
     tr = c.get('tracking', 0); pad = c.get('box', {}).get('pad', .22) if c.get('box') else c.get('word_pad', .16); mk = lambda: Image.new('RGBA', (W, H), (0, 0, 0, 0))
@@ -219,19 +222,20 @@ def arrive(im, how, q, W, H, cx, cy, where):
     if z == 1 and not dy: return im, op
     M = np.float32([[z, 0, cx * W * (1 - z)], [0, z, cy * H * (1 - z) + dy]]); pm = im.astype(np.float32); pm[..., :3] *= pm[..., 3:] / 255; pm = cv2.warpAffine(pm, M, (W, H))
     a = np.maximum(pm[..., 3:], 1e-3); pm[..., :3] = np.clip(pm[..., :3] * 255 / a, 0, 255); return pm.astype(np.uint8), op
-def text_block(lines, W, H, cx, cy, u, align='center', glow=0, max_w=.86):
+def text_block(lines, W, H, cx, cy, u, align='center', glow=0, max_w=.86, alpha=None):
     """lines: [{text, font, size, color, tracking, leading, gap}] -> RGBA picture the size of the frame"""
     im = Image.new('RGBA', (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im); rows = []; y = 0
-    scale = min(1, *(max_w * W / max(1, text_width(l['text'], font(l['font'], l['size'] * u), l['tracking'])) for l in lines))
+    scale = min(1, *(max_w * W / max(1, text_width(l['text'], font(l['font'], l['size'] * u), l['tracking'], l.get('space', 0))) for l in lines))
     for i, l in enumerate(lines):
         f = font(l['font'], l['size'] * u * scale); y += f.size * l.get('leading', 1) + (l.get('gap', 0) * u if i else 0); rows.append((l, f, y))
     top = rows[0][1].size * .28; off = cy * H - (y + top) / 2
-    for l, f, by in rows:
-        w = text_width(l['text'], f, l['tracking']); x = cx * W - (w / 2 if align == 'center' else 0)
-        if l.get('stroke'):
+    for n, (l, f, by) in enumerate(rows):
+        al = alpha[n] if alpha else None
+        w = text_width(l['text'], f, l['tracking'], l.get('space', 0)); x = l.get('x', cx) * W - (w / 2 if align == 'center' else 0)
+        if l.get('stroke') and (al is None or min(al) >= 1):
             xx = x; k = l['stroke']
             for i, ch in enumerate(l['text']): d.text((xx, by + off), ch, font=f, fill=k['color'], anchor='ls', stroke_width=max(1, round(k['w'] * f.size)), stroke_fill=k['color']); xx += (f.getlength(l['text'][i:i + 2]) - f.getlength(l['text'][i + 1]) if i + 1 < len(l['text']) else 0) + l['tracking'] * f.size
-        draw_text(d, x, by + off, l['text'], f, l['tracking'], rgb(l['color']) + (255,))
+        draw_text(d, x, by + off, l['text'], f, l['tracking'], rgb(l['color']) + (255,), l.get('space', 0), al)
     if glow:
         g = im.filter(ImageFilter.GaussianBlur(glow * u)); g.putalpha(g.getchannel('A').point(lambda v: int(v * .7))); im = Image.alpha_composite(g, im)
     return np.asarray(im)
@@ -310,15 +314,18 @@ class Renderer:
     def picture(s, x, t):
         q = t - x['at']; L = max(.01, x['end'] - x['at'])
         if 'card' in x: return s.card(x, q)
+        cx, cy, kz = x.get('cx', .5), x.get('cy', .5), 1
+        for k in x.get('keys', []):                          # the camera travels to each place in turn
+            e = smooth((q - k['at']) / k.get('s', .35)) if k['at'] > 0 else 1; cx += (k.get('cx', cx) - cx) * e; cy += (k.get('cy', cy) - cy) * e; kz += (k.get('zoom', kz) - kz) * e
         T = s.p.src_time(t) if x['src'] == 'voice' else x.get('in', 0) + q * x.get('speed', 1)
-        mv = x.get('move', 'none'); z = x.get('zoom', 1.0); M = s.st['move']; blur = x.get('blur', 0)
+        mv = x.get('move', 'none'); z = x.get('zoom', 1.0) * kz; M = s.st['move']; blur = x.get('blur', 0)
         if mv == 'push': z *= 1 + M['push'] * q / L
         elif mv == 'pull': z *= 1 + M['push'] * (1 - q / L)
         elif mv in ('punch', 'punch_out'):
             e = ease((q - x.get('move_at', 0)) / M['punch_s']); z *= 1 + M['punch'] * (e if mv == 'punch' else 1 - e)
         elif mv != 'none': die(f"shot at {x['at']}: no move '{mv}' (none, push, pull, punch, punch_out)")
         wd = x.get('frame', s.p.p.get('frame', s.st.get('frame'))); W, H = (round(wd['box'][2] * s.W), round(wd['box'][3] * s.H)) if wd else (s.W, s.H)
-        fr = frame_to(s.reader(x).at(T), W, H, z, x.get('cx', .5), x.get('cy', .5), x.get('fit', 'cover'))
+        fr = frame_to(s.reader(x).at(T), W, H, z, cx, cy, x.get('fit', 'cover'))
         g = x.get('grade', s.p.p.get('grade', s.st['grade']['strength']))
         key = ('lut', g); lut = s.cache.setdefault(key, grade_lut(s.st['grade'], g))
         if lut is not None: fr = apply_grade(fr, lut, 1 - (1 - s.st['grade']['sat']) * g)
@@ -351,8 +358,8 @@ class Renderer:
         return fr
     def scene(s, x, t):
         fr = s.layers(s.picture(x, t), x, t); how = x.get('enter', 'cut'); q = t - x['at']; i = s.p.shots.index(x)
-        L = x.get('enter_s', {'cut': 0, 'fade': .35, 'whip': .3, 'zoom': .3, 'white': .25}.get(how))
-        if L is None: die(f"shot at {x['at']}: enter is cut, fade, whip, zoom or white")
+        L = x.get('enter_s', {'cut': 0, 'fade': .35, 'whip': .3, 'zoom': .3, 'white': .25, 'slide': 1.2}.get(how))
+        if L is None: die(f"shot at {x['at']}: enter is cut, fade, whip, slide, zoom or white")
         if how == 'cut' or q >= L or not i: return fr
         k = (q + 1 / s.p.fps) / (L + 1 / s.p.fps)
         if how == 'white': return cv2.addWeighted(fr, k, np.full_like(fr, 255), 1 - k, 0)
@@ -360,6 +367,8 @@ class Renderer:
             fr = frame_to(fr, s.W, s.H, 1 + .35 * (1 - ease(k)), .5, .5, 'cover'); b = int(22 * s.u * (1 - k)); return cv2.GaussianBlur(fr, (0, 0), b) if b > 1 else fr
         y = s.p.shots[i - 1]; old = s.layers(s.picture(y, t), y, t)
         if how == 'fade': return cv2.addWeighted(fr, k, old, 1 - k, 0)
+        if how == 'slide':                                  # two pictures side by side, a thin light line between them
+            d = int(round(smooth(k) * s.W)); two = np.concatenate([old, fr], 1); g = max(1, round(3 * s.u)); two[:, s.W - g:s.W + g] = (253, 253, 247); return two[:, d:d + s.W].copy()
         d = int(round(ease(k) * s.W)); fr = np.concatenate([old, fr], 1)[:, d:d + s.W]; b = int(160 * s.u * (1 - k)); return cv2.blur(fr, (b, 1)) if b > 1 else fr.copy()
     def lines(s, ls, role):
         out = []
@@ -370,6 +379,7 @@ class Renderer:
         if key not in s.cache: s.cache[key] = text_block(*a, **k)
         return s.cache[key]
     def card(s, x, q):
+        if x['card'] == 'blank': fr = np.empty((s.H, s.W, 3), np.uint8); fr[:] = rgb(x.get('color', s.st['card']['cta']['color'])); return fr
         c = s.st['card'][x['card']] if x['card'] in s.st['card'] else die(f"no card '{x['card']}' in this style"); fr = np.empty((s.H, s.W, 3), np.uint8); fr[:] = rgb(x.get('color', c['color']))
         if x['card'] == 'number':
             n = dict(c['number'], text=str(x['number'])); over(fr, s.block(('n', id(x)), [n], s.W, s.H, .5, c['number']['y'], s.u))
@@ -400,11 +410,27 @@ class Renderer:
     def title(s, fr, ti, t, mask):
         c = s.st['title']; q = t - ti['at']; how = ti.get('in', c['in']); f = round(q * s.p.fps)
         op = ti.get('opacity', c['opacity'])
-        if how == 'fade': op *= min(1, (q + 1 / s.p.fps) / c['fade_s'])
+        if how == 'fade' and not any('at' in l for l in ti['lines']): op *= min(1, (q + 1 / s.p.fps) / c['fade_s'])
         elif how == 'flicker': op *= c['flicker'][min(f, len(c['flicker']) - 1)]
-        im = s.block(('t', id(ti)), s.lines(ti['lines'], 'title'), s.W, s.H, ti.get('x', .5), ti.get('y', c['y']), s.u, align=ti.get('align', 'center'), glow=ti.get('glow', 0))
+        ls = s.lines(ti['lines'], 'title'); cx, cy = ti.get('x', .5), ti.get('y', c['y']); kw = dict(align=ti.get('align', 'center'), glow=ti.get('glow', 0)); left = ti['to'] - t; gone = ti.get('out', 'cut'); al = None
+        if how in ('type', 'random') or any('at' in l for l in ls) or (gone == 'random' and left < .35):
+            al = []; end = 0
+            for n, l in enumerate(ls):
+                m = len(l['text']); st = l.get('at', end if how == 'type' else 0); rnd = np.random.default_rng(n * 97 + m).permutation(m) / max(1, m)
+                if how == 'type': v = [1. if q >= st + i / ti.get('cps', 32) - 1e-6 else 0. for i in range(m)]; end = st + m / ti.get('cps', 32)
+                elif how == 'random': v = [min(1, max(0, (q - st - z * .3 + .04) / .15)) for z in rnd]
+                else: v = [(min(1, max(0, (q - st + 1 / s.p.fps) / .2)) if how == 'fade' or l.get('at') else 1.) if q >= st - 1e-6 else 0.] * m
+                if gone == 'random' and left < .35: v = [x * min(1, max(0, (left - z * .2) / .15)) for x, z in zip(v, rnd)]
+                al.append(v)
+            if min(min(v) for v in al) >= 1: al = None
+        if gone not in ('cut', 'fade', 'blur', 'random'): die(f"title at {ti['at']}: out is cut, fade, blur or random")
+        im = s.block(('t', id(ti)), ls, s.W, s.H, cx, cy, s.u, **kw) if al is None else text_block(ls, s.W, s.H, cx, cy, s.u, alpha=al, **kw)
+        k = min(1, (q + 1 / s.p.fps) / .25) if how == 'blur' else 1
+        if gone in ('fade', 'blur'): k = min(k, max(0, left / .25)) if gone == 'blur' or how == 'blur' else k; op *= min(1, max(0, left / .25)) if gone == 'fade' else 1
+        if k < 1:
+            pm = im.astype(np.float32); pm[..., :3] *= pm[..., 3:] / 255; pm = cv2.GaussianBlur(pm, (0, 0), max(.1, 26 * s.u * (1 - k))); z = np.maximum(pm[..., 3:], 1e-3); pm[..., :3] = np.clip(pm[..., :3] * 255 / z, 0, 255); im = pm.astype(np.uint8); op *= .2 + .8 * k
         if how in ('pop', 'up'): im, k = arrive(im, how, q, s.W, s.H, ti.get('x', .5), ti.get('y', c['y']), ''); op *= k
-        elif how not in ('cut', 'fade', 'flicker'): die(f"title at {ti['at']}: in is cut, fade, flicker, pop or up")
+        elif how not in ('cut', 'fade', 'flicker', 'type', 'random', 'blur'): die(f"title at {ti['at']}: in is cut, fade, flicker, type, random, blur, pop or up")
         M = np.eye(3)
         if ti.get('slant'):                                  # lean the baseline along the wall, letters stay upright
             sl = math.tan(math.radians(ti['slant'])); M = np.array([[1, 0, 0], [sl, 1, -sl * ti.get('x', .5) * s.W], [0, 0, 1]], float)
@@ -414,6 +440,14 @@ class Renderer:
             a = np.maximum(pm[..., 3:], 1e-3); pm[..., :3] = np.clip(pm[..., :3] * 255 / a, 0, 255); im = pm.astype(np.uint8)
         return over(fr, im, op, mask if ti.get('behind') else None)
     def popup(s, fr, po, t):
+        if po.get('kind') == 'search':                       # a search bar opens and the words are typed into it
+            q = t - po['at']; u = s.u; e = ease(q / .3); w, h = po.get('w', .52) * s.W * (.15 + .85 * e), 66 * u; cx, cy = po.get('x', .5) * s.W, po.get('y', .3) * s.H; im = Image.new('RGBA', (s.W, s.H), (255, 255, 255, 0)); d = ImageDraw.Draw(im)
+            d.rounded_rectangle([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], h / 2, fill=(255, 255, 255, 255))
+            if e < .95: im = im.filter(ImageFilter.GaussianBlur(14 * u * (1 - e)))
+            else:
+                n = int(max(0, q - .3) * po.get('cps', 18)); x0 = cx - w / 2 + 40 * u; r = 9 * u; d.ellipse([x0 - r, cy - r - 2 * u, x0 + r, cy + r - 2 * u], outline='#9a9a9a', width=max(1, round(3 * u))); d.line([x0 + r * .7, cy + r * .6, x0 + r * 1.6, cy + r * 1.5], fill='#9a9a9a', width=max(1, round(3 * u)))
+                d.text((x0 + 34 * u, cy), po['text'][:n], font=font('Poppins-Medium', 34 * u), fill='#2B2B29', anchor='lm')
+            return over(fr, np.asarray(im), min(1, .4 + q / .15))
         k = ('p', id(po))
         if k not in s.cache:
             u = s.u; w, h = int(620 * u), int(150 * u); pad = int(60 * u); im = Image.new('RGBA', (w + 2 * pad, h + 2 * pad), (0, 0, 0, 0))
@@ -431,10 +465,11 @@ class Renderer:
         c = s.st['caption']; hit = [k for k in s.p.caps if k['a'] <= t + 1e-6 < k['b']]
         if not hit: return fr
         k = hit[-1]; y = x.get('caption_y', s.p.p.get('caption_y', c['y'])); cx = x.get('caption_x', .5)
-        if ('ink', k['a'], y) not in s.cache:                # light words, unless what is behind them is light
+        half = x.get('enter') in ('slide', 'whip') and t - x['at'] < x.get('enter_s', 1.2 if x['enter'] == 'slide' else .3) * .6   # measure again once the new picture is there
+        if ('ink', k['a'], y, half) not in s.cache:                # light words, unless what is behind them is light
             w = text_width(k['text'], font(c['font'], c['size'] * s.u), c['tracking']); a = s.raw[int((y - .015) * s.H):int((y + .015) * s.H), int(max(0, cx * s.W - w / 2)):int(cx * s.W + w / 2)]
-            s.cache[('ink', k['a'], y)] = c['dark'] if a.size and (a.mean(2) > 165).mean() > .5 else c['color']
-        ink = x.get('caption_color', s.cache[('ink', k['a'], y)])
+            s.cache[('ink', k['a'], y, half)] = c['dark'] if a.size and (a.mean(2) > 165).mean() > .5 else c['color']
+        ink = x.get('caption_color', s.cache[('ink', k['a'], y, half)])
         if any(c.get(n) for n in ('stroke', 'shadow', 'box', 'highlight', 'highlight_box', 'emphasis_color', 'build', 'rows')) or c.get('in', 'cut') != 'cut':
             if c.get('stroke') or c.get('box'): ink = x.get('caption_color', c['color'])
             on = max([i for i, w in enumerate(k['ws']) if w[0] <= t + 1e-6] or [0]); live = on if c.get('highlight') or c.get('highlight_box') or c.get('build') else 0; key = ('r', k['a'], live, y, cx, ink)
@@ -454,11 +489,19 @@ class Renderer:
     def frame(s, t):
         x = s.p.shot(t); fr = s.scene(x, t); s.raw = fr
         now = lambda k: [e for e in s.p.p.get(k, []) if e['at'] <= t + 1e-6 < e.get('to', e['at'] + s.st['flash']['s'])]
-        tis, fl = now('titles'), now('flashes'); mask = subject(fr) if fl or any(i.get('behind') for i in tis) else None
+        tis, fl = now('titles'), now('flashes'); mask = subject(fr) if any(not e.get('box') and not e.get('whole') for e in fl) or any(i.get('behind') for i in tis) else None
         if tis: s.raw = fr.copy()
         for ti in tis: fr = s.title(fr, ti, t, mask)
+        for e in now('spots'):                               # everything goes dark except one place
+            q = min(t - e['at'], e['to'] - t); k = e.get('dim', .55) * min(1, (q + 1 / s.p.fps) / .2); m = np.ones(fr.shape[:2], np.float32); x0, y0, w, h = e['box']; m[int(y0 * s.H):int((y0 + h) * s.H), int(x0 * s.W):int((x0 + w) * s.W)] = 0
+            m = cv2.GaussianBlur(m, (0, 0), 14 * s.u); fr = (fr * (1 - m[..., None] * k)).astype(np.uint8)
         for e in fl:                                        # the subject turns into a cream cut-out, darkest details survive
             col = np.array(rgb(s.st['flash']['color']), np.float32); m = np.ones(fr.shape[:2], np.float32) if e.get('whole') else mask
+            if e.get('box'):                                # only the object inside this box
+                x0, y0, w, h = e['box']; sl = (slice(int(max(0, y0) * s.H), int((y0 + h) * s.H)), slice(int(max(0, x0) * s.W), int((x0 + w) * s.W))); m = np.zeros(fr.shape[:2], np.float32); m[sl] = subject(s.raw[sl].copy())
+            if e.get('glow'):                                # a coloured edge and halo around it
+                halo = np.clip(cv2.GaussianBlur(cv2.dilate(m, np.ones((3, 3), np.uint8), iterations=max(1, round(5 * s.u))), (0, 0), 9 * s.u) * 1.25, 0, 1)[..., None] * .85 * (1 - m[..., None]); fr = (fr * (1 - halo) + np.array(rgb(e['glow']), np.float32) * halo).astype(np.uint8)
+            if e.get('blink') and int((t - e['at']) * s.p.fps / 2) % 2 == 0: m = m * .55
             if e.get('detail'): lum = s.raw.mean(2); m = m * np.clip((lum - 40) / 50, .25, 1)
             fr = (fr * (1 - m[..., None]) + col * m[..., None]).astype(np.uint8)
         for po in now('popups'): fr = s.popup(fr, po, t)
@@ -482,7 +525,7 @@ def cmd_preview(o):
 # ---------- sound
 def db(x): return 10 ** (x / 20)
 def mix(p, out):
-    n = int(math.ceil(p.dur * SR)); v = audio(p.f(p.p['voice'])); y = np.zeros(n, np.float32); fd = int(.006 * SR); m = p.st['mix']
+    n = int(math.ceil(p.dur * SR)); v = audio(p.f(p.p['voice'])) if p.p.get('voice') else np.zeros(n, np.float32); y = np.zeros(n, np.float32); fd = int(.006 * SR); m = p.st['mix']
     for (a, b), o in zip(p.seg, p.off):
         c = v[int(a * SR):int(b * SR)].copy(); k = min(fd, len(c) // 2)
         if k: c[:k] *= np.linspace(0, 1, k); c[-k:] *= np.linspace(1, 0, k)
@@ -490,6 +533,11 @@ def mix(p, out):
     act = np.abs(y) > .01; ref = np.sqrt((y[act] ** 2).mean()) if act.any() else .1; y *= .1 / max(ref, 1e-4)   # voice at a known level, the rest sits under it
     def lay(sig, at, gain):
         i = int(round(at * SR)); sig = sig[max(0, -i):]; i = max(0, i); sig = sig[:max(0, n - i)]; y[i:i + len(sig)] += sig * gain
+    for x in p.shots:                                      # the clip's own sound: hands, boxes, clicks
+        if x.get('sound') is None or x.get('sound') is False or x.get('src') in (None, 'voice'): continue
+        L = x['end'] - x['at']; a = subprocess.run([FF, '-v', 'error', '-nostdin', '-ss', str(x.get('in', 0)), '-t', str(L), '-i', p.f(x['src']), '-vn', '-ac', '1', '-ar', str(SR), '-f', 'f32le', '-'], capture_output=True).stdout; c = np.frombuffer(a[:len(a) // 4 * 4], np.float32).copy()
+        if not len(c): print(f"note: {x['src']} has no sound"); continue
+        k = min(fd, len(c) // 2); c[:k] *= np.linspace(0, 1, k); c[-k:] *= np.linspace(1, 0, k); lay(c, x['at'], db(0 if x['sound'] is True else x['sound']))
     for e in p.p.get('sfx', []):
         nm = e['name']; own = [f for f in glob.glob(os.path.join(p.dir, 'sfx', nm + '.*'))] or ([p.f(nm)] if os.path.exists(p.f(nm)) and os.path.isfile(p.f(nm)) else [])
         if own: s = audio(own[0])
