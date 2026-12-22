@@ -1,0 +1,53 @@
+---
+name: reel-editor
+description: "Edits raw footage into finished vertical reels (Reels, TikTok, Shorts) in a numbered house style learned from real creators: cuts pauses and bad takes, places b-roll, adds captions, titles, number cards, flashes, zooms, colour, sound effects and music, and renders the MP4. Also studies a new creator's videos and saves them as a new style. Use when someone gives a video, voiceover or clips and says edit this, make a reel, use style 1, edit it like that creator, add captions and titles, cut my pauses; or gives a reference video and says add this style, study this edit, make this style 2."
+---
+
+# Reel editor
+
+One engine, many styles. Each folder in `styles/` is one creator's way of editing: `style.json` has the measured numbers the engine uses, `style.md` has the taste (when to use each move, what never to do).
+
+Talk like a friend who edits: short, plain words, no code or file talk unless asked. `S` is this skill's folder. `PY` is the Python that setup prints.
+
+## Styles
+
+| Style | Look | Use it for |
+|---|---|---|
+| **style-1** Clean Aesthetic Tech | warm calm footage, tiny lowercase captions, big tight titles, coloured number cards | product round-ups, "3 things worth buying", numbered tips |
+
+If they name a style, use it. If not, pick the best fit, say which and why in one line, and carry on.
+
+## First time on a computer
+
+`python3 S/scripts/setup.py` (Windows: `py`). It makes a private folder, `~/.reel-editor`, and runs once, 5 to 15 minutes depending on their internet. Tell them before you start, and run it in the background if you can. Its last line is `PYTHON=<path>`: that is `PY`. Later, if `~/.reel-editor/venv` exists, go straight to `PY S/scripts/reel.py check`.
+
+## Editing a video
+
+1. **Get the material.** Needed: a recording with the voice (talking to camera, or a voiceover). For most styles also b-roll clips. Ask in one message for what is missing: which style, the clips, product names spelled right, the call to action, brand colour, music. Don't ask for what you can see.
+   Make a project folder beside their files. **Never change or delete their originals.**
+2. **Look at every clip.** `PY S/scripts/reel.py study <clip> --out <project>/look/<name> --fps 1` and read the sheets. Write down what happens and at which second. You can't place b-roll you haven't seen.
+3. **Transcribe.** `reel.py words <voice file> --out words.json`. Every word gets a number.
+4. **Cut.** Read the whole transcript. When something is said twice, keep the last complete take. Also drop false starts, "um", and talk to the camera person:
+   `reel.py draft words.json --voice <file> --style style-1 --drop 9-12,40 --out plan.json`
+   Pauses are cut for you. The printout gives the script with times **on the final timeline**.
+5. **Read the style's `style.md`**, then fill in `plan.json` following [references/plan.md](references/plan.md): shots, titles, cards, flashes, sounds, spelling fixes.
+   Show them the plan first as a short table (time, what's said, what's on screen, sound) and get their OK. Changing a table is quick.
+6. **Look before rendering.** `reel.py preview plan.json --every 1`, then `--at` on every title, card, flash and popup. Open `preview/sheet.jpg` and the full-size stills and check:
+   - does the picture show the thing being named, as it is named?
+   - is any face, product or word covered or cut off? Is every caption readable?
+   - are names spelled right (transcription gets brands wrong: `fix`)?
+   - the "never" list in `style.md`
+   Fix and preview again.
+7. **Render.** `reel.py render plan.json --out <name>.mp4` (`--draft` for a quick rough one).
+8. **Hand it over** with the length, the style, and anything they should check. You can't hear, so ask them to listen to the sound. Turn their notes into plan changes. If a note is about the style itself ("captions always bigger"), offer to save it into the style.
+
+## Adding a style
+
+When they give reference videos to learn from, follow [references/add-a-style.md](references/add-a-style.md).
+
+## Honest limits
+
+- It works with footage they have. It doesn't generate clips or faces. If b-roll is missing, list the exact shots to film.
+- Styles copy technique, never content: none of the creator's footage, words, logo or face goes in a video.
+- Only use music and clips they have the right to use.
+- For an effect the engine doesn't have, see [references/toolbox.md](references/toolbox.md).

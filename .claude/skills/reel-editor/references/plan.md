@@ -1,0 +1,37 @@
+# plan.json
+
+Paths are relative to the plan. **Every `at` and `to` is in seconds on the final timeline** (`reel.py script plan.json` prints them). Positions `x`, `y`, `cx`, `cy` go from 0 to 1.
+
+```json
+{
+ "style": "style-1", "voice": "voice.mp4", "words": "words.json",
+ "segments": [[0.4, 6.2], [9.1, 14.0]],
+ "fix": {"sunoff": "Sonoff"}, "keep_case": ["WhatsApp", "3D"],
+ "tail": 0.5, "music": {"src": "music.mp3", "in": 12, "gain": 0},
+ "shots": [
+  {"at": 0, "src": "voice", "move": "push", "caption_y": 0.3},
+  {"at": 4.1, "card": "number", "number": 1, "text": "Smart\nLock", "text_at": 0.4},
+  {"at": 5.6, "src": "lock.mp4", "in": 3.2, "cx": 0.4, "caption_y": 0.4},
+  {"at": 30, "card": "cta", "beats": [{"at": 0, "small": "comment", "big": "\"Tech\"", "big_at": 0.4}, {"at": 1.3, "small": "and i will"}, {"at": 1.8, "small": "send it"}]}
+ ],
+ "titles": [{"at": 6.0, "to": 9.0, "y": 0.3, "lines": [{"text": "Smart"}, {"text": "Lock"}]}],
+ "flashes": [{"at": 5.6, "to": 5.75}],
+ "popups": [{"at": 12, "to": 14, "title": "Sister", "body": "Is it you at the door?", "y": 0.2, "rot": -4}],
+ "sfx": [{"name": "whoosh", "at": 4.1}, {"name": "notify", "at": 12, "gain": -3}]
+}
+```
+
+- **segments:** pieces of the *recording* to keep, in its own seconds. `draft` writes them. Changing them moves everything after, so settle the cut before placing things.
+- **fix:** wrong word to right word, one word each (`""` hides it from captions). **keep_case:** words that keep their capitals.
+- **shots:** each lasts until the next one starts. Start a shot 1 or 2 frames (0.05 s) before its word.
+  - `src`: a clip, a picture, or `"voice"` (the talking recording, always in sync). `in`: where to start in the clip.
+  - `move`: `none`, `push` (slow in), `pull` (slow out), `punch` (fast zoom in; `move_at` seconds into the shot), `punch_out`.
+  - `zoom`, `cx`, `cy` frame it; a wide clip is cropped to vertical, so set `cx` to keep the subject in. `fit: "contain"` shows a whole screen recording. `speed`, `blur` (about 16), `grade` (0 to 1).
+  - `caption_y`, `caption_x`, `caption_color`, `captions: false`.
+  - In a card, `text_at`, `beats[].at` and `big_at` count from the start of the card.
+- **titles:** lines are bold, or `"w": "light"`; each may set `size`, `color`, `font`. Also `in` (`cut`, `fade`, `flicker`), `align: "left"` (then `x` is the left edge), `slant` (degrees), `track` (sticks to the scene), `behind` (the subject passes in front), `glow`, `opacity`. Without `to`, it stays until the shot ends.
+- **flashes:** `detail` keeps dark print visible, `whole` flashes the full frame.
+- **sfx:** `whoosh click pop notify typing riser flash flicker`, or a file. A whoosh peaks and a riser ends at `at`. `len` in seconds, `gain` in dB.
+- **music:** sits well under the voice; `gain` moves it.
+- **override:** change style numbers for this video only: `"override": {"caption": {"size": 52}}`. Card colour per card: `"color": "#..."`.
+- **size:** `[1080, 1920]`; `[1080, 1350]` and `[1080, 1080]` also work.

@@ -1,0 +1,24 @@
+{
+ "name": "Clean Aesthetic Tech",
+ "for": "product round-ups and numbered tips: warm calm footage, tiny lowercase captions, big tight titles, almost no animation",
+ "fps": 24,
+ "cut": {"max_pause": 0.32, "pad": 0.07},
+ "caption": {"font": "Poppins-Medium", "size": 47, "color": "#FFFFF7", "dark": "#262626", "tracking": -0.06, "y": 0.36, "max_words": 3, "max_chars": 15, "lowercase": true, "hold": 0.45},
+ "title": {
+  "y": 0.36, "in": "cut", "fade_s": 0.45, "opacity": 0.96, "flicker": [0.25, 0.0, 0.7, 0.45, 1.0],
+  "big": {"font": "Poppins-Bold", "size": 124, "color": "#FFFFF0", "tracking": -0.065, "leading": 0.86},
+  "small": {"font": "Poppins-Light", "size": 66, "color": "#FFFFF0", "tracking": -0.065, "leading": 0.9}
+ },
+ "card": {
+  "number": {"color": "#205796", "text_delay": 0.25,
+   "number": {"font": "Poppins-SemiBold", "size": 212, "color": "#FFFFFF", "tracking": -0.03, "y": 0.39},
+   "text": {"font": "Poppins-Light", "size": 134, "color": "#FFFFFF", "tracking": -0.065, "leading": 0.92, "y": 0.495}},
+  "cta": {"color": "#FBF9E6", "y": 0.485,
+   "small": {"font": "Poppins-Regular", "size": 52, "color": "#3A3A36", "tracking": -0.06},
+   "big": {"font": "Poppins-Bold", "size": 126, "color": "#2B2B29", "tracking": -0.065, "leading": 0.98}}
+ },
+ "flash": {"s": 0.125, "color": "#F6F4D9"},
+ "move": {"push": 0.05, "punch": 0.35, "punch_s": 0.4},
+ "grade": {"strength": 0.7, "sat": 0.88, "r": [0.045, 0.97, 0.97], "g": [0.04, 0.955, 1.03], "b": [0.045, 0.85, 1.05]},
+ "mix": {"sfx_db": -4, "music_db": -17, "lufs": -14}
+}
