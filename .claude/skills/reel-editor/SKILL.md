@@ -26,7 +26,7 @@ If they name a style, use it. If not, pick the best fit, say which and why in on
 1. **Get the material.** Needed: a recording with the voice (talking to camera, or a voiceover). For most styles also b-roll clips. Ask in one message for what is missing: which style, the clips, product names spelled right, the call to action, brand colour, music. Don't ask for what you can see.
    Make a project folder beside their files. **Never change or delete their originals.**
 2. **Look at every clip.** `PY S/scripts/reel.py study <clip> --out <project>/look/<name> --fps 1` and read the sheets. Write down what happens and at which second. You can't place b-roll you haven't seen.
-3. **Transcribe.** `reel.py words <voice file> --out words.json`. Every word gets a number.
+3. **Transcribe.** `reel.py words <voice file> --out words.json`. Every word gets a number. It assumes English, because automatic detection mistakes Nigerian-accented English for Yoruba. For another language add `--lang fr` and so on. If any phrase reads oddly, run it again with `--model medium` and compare before captioning it; ask them if it is still unclear.
 4. **Cut.** Read the whole transcript. When something is said twice, keep the last complete take. Also drop false starts, "um", and talk to the camera person:
    `reel.py draft words.json --voice <file> --style style-1 --drop 9-12,40 --out plan.json`
    Pauses are cut for you. The printout gives the script with times **on the final timeline**.

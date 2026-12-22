@@ -50,6 +50,10 @@ def cmd_words(o):
     a = audio(o.file, 16000)
     try: m = WhisperModel(o.model, compute_type='int8')
     except Exception as e: die(f'the speech model could not download ({type(e).__name__}). It needs internet the first time.')
+    n = 1600; r = np.sqrt((a[:len(a) // n * n].reshape(-1, n) ** 2).mean(1)); a = np.clip(a * min(20, .1 / (np.percentile(r, 90) + 1e-5)), -1, 1)   # quiet phone audio
+    if o.lang == 'auto':                                       # judge the language on the loud part, not on a silent start
+        loud = np.repeat(r > np.percentile(r, 90) * .15, n); lang, pr, _ = m.detect_language(a[:len(loud)][loud])
+        o.lang = lang; print(f'Language: {lang} ({pr:.0%} sure). Wrong? Name it, e.g. --lang en')
     segs, info = m.transcribe(a, word_timestamps=True, language=o.lang, condition_on_previous_text=False)
     W = [dict(a=round(w.start, 3), b=round(w.end, 3), w=w.word.strip()) for s in segs for w in s.words]
     if not W: die('no speech found in this file.')
@@ -443,7 +447,7 @@ if __name__ == '__main__':
     if hasattr(sys.stdout, 'reconfigure'): sys.stdout.reconfigure(encoding='utf8')
     P = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); S = P.add_subparsers(dest='cmd', required=True)
     S.add_parser('check'); S.add_parser('styles')
-    q = S.add_parser('words'); q.add_argument('file'); q.add_argument('--out', default='words.json'); q.add_argument('--model', default='small'); q.add_argument('--lang')
+    q = S.add_parser('words'); q.add_argument('file'); q.add_argument('--out', default='words.json'); q.add_argument('--model', default='small'); q.add_argument('--lang', default='en', help='en, yo, fr... or auto')
     q = S.add_parser('draft'); q.add_argument('words'); q.add_argument('--voice', required=True); q.add_argument('--style', required=True); q.add_argument('--out', default='plan.json'); q.add_argument('--drop', help='word numbers to leave out, e.g. 0-6,20-31'); q.add_argument('--force', action='store_true')
     q = S.add_parser('script'); q.add_argument('plan')
     q = S.add_parser('preview'); q.add_argument('plan'); q.add_argument('--at'); q.add_argument('--every', type=float); q.add_argument('--out')
