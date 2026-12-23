@@ -22,7 +22,7 @@ BUILTIN = os.path.join(ROOT, 'styles'); MINE = os.path.join(os.path.expanduser('
 def die(m): sys.exit('STOP: ' + m)
 try:
     import cv2, numpy as np
-    from PIL import Image, ImageDraw, ImageFont, ImageFilter
+    from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
 except ImportError as e: die(f'{e.name} is not installed. Run setup.py first, then use the Python it prints.')
 sys.path.insert(0, HERE); import sfx as SFX, looks as LOOKS
 SR = 48000
@@ -439,7 +439,7 @@ class Reader:
         if s.fr is None: die(f'{s.path} has no picture at {t:.2f} s')
         return s.fr
 class Still:
-    def __init__(s, path): im = Image.open(path); im = im.convert('RGBA'); a = np.asarray(im); s.fr = a[..., :3].copy(); s.alpha = a[..., 3].copy() if a[..., 3].min() < 255 else None
+    def __init__(s, path): im = ImageOps.exif_transpose(Image.open(path)).convert('RGBA'); a = np.asarray(im); s.fr = a[..., :3].copy(); s.alpha = a[..., 3].copy() if a[..., 3].min() < 255 else None
     def at(s, t): return s.fr
 def frame_to(fr, W, H, zoom, cx, cy, fit):
     h, w = fr.shape[:2]
