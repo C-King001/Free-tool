@@ -1,0 +1,124 @@
+{
+ "name": "Virtue: one word at a time",
+ "for": "talking to camera with one-word captions, and day-in-the-life vlogs or explainers: a voiceover over fast phone clips",
+ "fps": 30,
+ "cut": {
+  "max_pause": 0.22,
+  "pad": 0.05
+ },
+ "caption": {
+  "font": "Montserrat-800",
+  "size": 64,
+  "color": "#FFFFFF",
+  "tracking": -0.075,
+  "y": 0.79,
+  "max_words": 1,
+  "max_chars": 24,
+  "case": "lower",
+  "hold": 0.45,
+  "in": "cut",
+  "shadow": {
+   "y": 0.03,
+   "blur": 0.1,
+   "opacity": 0.35
+  }
+ },
+ "title": {
+  "y": 0.37,
+  "in": "type",
+  "fade_s": 0.45,
+  "opacity": 0.96,
+  "flicker": [
+   0.25,
+   0.0,
+   0.7,
+   0.45,
+   1.0
+  ],
+  "big": {
+   "font": "LibreCaslonCondensed-600",
+   "size": 80,
+   "color": "#FFFCD6",
+   "tracking": -0.03,
+   "leading": 1.0
+  },
+  "small": {
+   "font": "Poppins-SemiBold",
+   "size": 38,
+   "color": "#FFFFFF",
+   "tracking": -0.03,
+   "leading": 1.3
+  }
+ },
+ "card": {
+  "number": {
+   "color": "#205796",
+   "text_delay": 0.25,
+   "number": {
+    "font": "Poppins-SemiBold",
+    "size": 212,
+    "color": "#FFFFFF",
+    "tracking": -0.03,
+    "y": 0.39
+   },
+   "text": {
+    "font": "Poppins-Light",
+    "size": 134,
+    "color": "#FFFFFF",
+    "tracking": -0.065,
+    "leading": 0.92,
+    "y": 0.495
+   }
+  },
+  "cta": {
+   "color": "#FBF9E6",
+   "y": 0.485,
+   "small": {
+    "font": "Poppins-Regular",
+    "size": 52,
+    "color": "#3A3A36",
+    "tracking": -0.06
+   },
+   "big": {
+    "font": "Poppins-Bold",
+    "size": 126,
+    "color": "#2B2B29",
+    "tracking": -0.065,
+    "leading": 0.98
+   }
+  }
+ },
+ "flash": {
+  "s": 0.125,
+  "color": "#F6F4D9"
+ },
+ "move": {
+  "push": 0.03,
+  "punch": 0.12,
+  "punch_s": 0.4
+ },
+ "grade": {
+  "strength": 0,
+  "sat": 1,
+  "r": [
+   0,
+   1,
+   1
+  ],
+  "g": [
+   0,
+   1,
+   1
+  ],
+  "b": [
+   0,
+   1,
+   1
+  ]
+ },
+ "mix": {
+  "sfx_db": -4,
+  "music_db": -17,
+  "lufs": -14
+ }
+}

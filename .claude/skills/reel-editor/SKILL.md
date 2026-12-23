@@ -14,6 +14,7 @@ Talk like a friend who edits: short, plain words, no code or file talk unless as
 | Style | Look | Use it for |
 |---|---|---|
 | **style-1** Clean Aesthetic Tech | warm calm footage, tiny lowercase captions, big tight titles, coloured number cards, screen recordings on a clean white page | product round-ups and reviews, numbered tips, app and software tutorials, unboxings without a voice |
+| **virtue** One word at a time | natural phone colour, one lowercase word at a time, a hook that types itself, photos that land on the word | storytimes and advice to camera; day-in-the-life vlogs and explainers with a voiceover over fast clips |
 
 `reel.py styles` lists these plus the person's own saved styles (marked `[yours]`).
 
@@ -24,6 +25,7 @@ Talk like a friend who edits: short, plain words, no code or file talk unless as
 - **They give a video and no footage of their own:** learn and save the style, then ask for their footage.
 - **Only their own footage, no style named:** pick the best fit, say which and why in one line, mention once that they can also drop in any video they like, and carry on.
 - **Two videos and it isn't clear which is which:** ask which one is theirs.
+- **They edit for several people, or ask where to keep b-roll:** [references/people.md](references/people.md).
 - **They want to pass a style on, or give you a style zip:** `reel.py share <style> --out <name>.zip`, `reel.py add <zip>`.
 
 ## First time on a computer
@@ -33,6 +35,8 @@ Talk like a friend who edits: short, plain words, no code or file talk unless as
 ## Editing a video
 
 1. **Get the material.** Needed: a recording with the voice (talking to camera, or a voiceover), unless it is an unboxing or montage without one. For most styles also b-roll clips. Ask in one message for what is missing: which style, the clips, product names spelled right, the call to action, brand colour, music. Don't ask for what you can see.
+   A link (Google Drive, Dropbox): `reel.py get "<link>" --out <project>/raw`. If a `QUALITY:` line prints, tell them and ask once for the original: [references/colour.md](references/colour.md).
+   If they have a folder per person, read that person's `notes.md` and `library.json` first: [references/people.md](references/people.md).
    Make a project folder beside their files. **Never change or delete their originals.**
 2. **Look at every clip.** `PY S/scripts/reel.py study <clip> --out <project>/look/<name> --fps 1` and read the sheets. Write down what happens and at which second. You can't place b-roll you haven't seen.
 3. **Transcribe.** `reel.py words <voice file> --out words.json`. Every word gets a number. It assumes English, because automatic detection mistakes Nigerian-accented English for Yoruba. For another language add `--lang fr` and so on. If any phrase reads oddly, run it again with `--model medium` and compare before captioning it; ask them if it is still unclear.
@@ -41,6 +45,7 @@ Talk like a friend who edits: short, plain words, no code or file talk unless as
    Pauses are cut for you. The printout gives the script with times **on the final timeline**.
 5. **Read the style's `style.md`**, then fill in `plan.json` following [references/plan.md](references/plan.md): shots, titles, cards, flashes, sounds, spelling fixes.
    Show them the plan first as a short table (time, what's said, what's on screen, sound) and get their OK. Changing a table is quick.
+   **Colour:** `reel.py colour plan.json --auto`, open the before/after pictures, adjust. The picture must never look hazier than the original.
 6. **Look before rendering.** `reel.py preview plan.json --every 1`, then `--at` on every title, card, flash and popup. Open `preview/sheet.jpg` and the full-size stills and check:
    - does the picture show the thing being named, as it is named?
    - is any face, product or word covered or cut off? Is every caption readable?

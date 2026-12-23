@@ -46,6 +46,36 @@ def meta(path):
     if not c.isOpened(): die(f'cannot open {path}')
     fps = c.get(cv2.CAP_PROP_FPS) or 30; n = c.get(cv2.CAP_PROP_FRAME_COUNT); w, h = c.get(3), c.get(4); c.release()
     return dict(fps=fps, dur=n / fps, w=int(w), h=int(h))
+def probe(path):
+    """what the file says about itself: HDR or not, bitrate"""
+    e = subprocess.run([FF, '-hide_banner', '-nostdin', '-i', path], capture_output=True).stderr.decode(errors='replace'); v = next((l for l in e.splitlines() if 'Video:' in l), '')
+    kb = re.search(r'(\d+) kb/s', v) or re.search(r'bitrate: (\d+) kb/s', e)
+    return dict(hdr='hlg' if 'arib-std-b67' in v else 'pq' if 'smpte2084' in v else None, mbps=int(kb.group(1)) / 1000 if kb else None)
+def warn_quality(path):
+    m, q = meta(path), probe(path); lo = min(m['w'], m['h']); per = (q['mbps'] or 99) * 1e6 / max(1, m['w'] * m['h'] * min(m['fps'], 30))
+    print(f"{os.path.basename(path)}: {m['w']}x{m['h']}, {m['fps']:.2f} fps" + (f", {q['mbps']:.1f} Mbps" if q['mbps'] else '') + (', HDR (converted for you)' if q['hdr'] else ''))
+    if lo < 1040 or per < .08: print('QUALITY: ' + ('smaller than 1080p. ' if lo < 1040 else '') + ('heavily compressed. ' if per < .08 else '') + 'This is often a copy an app squeezed. Ask for the original through Google Drive before editing; lost detail cannot be put back.')
+def hdr_cube(kind, path, n=33):
+    """HDR phone colour -> normal colour, as a lookup table: linear light, roll off the brightest part, bt2020 to bt709"""
+    x = np.linspace(0, 1, n); B, G, R = np.meshgrid(x, x, x, indexing='ij'); v = np.stack([R, G, B], -1).reshape(-1, 3)
+    if kind == 'hlg':
+        a, b, c = .17883277, .28466892, .55991073; l = np.where(v <= .5, v * v / 3, (np.exp((v - c) / a) + b) / 12); y = l @ [.2627, .678, .0593]; l = l * np.maximum(y, 1e-6)[:, None] ** .2 * 1000 / 203
+    else:
+        q = v ** (1 / 78.84375); l = (np.maximum(q - .8359375, 0) / (18.8515625 - 18.6875 * q)) ** (1 / .1593017578125) * 10000 / 203
+    m = l.max(1, keepdims=True); k = .75; t = np.where(m <= k, m, k + (1 - k) * (1 - np.exp(-(m - k) / (1 - k)))); l = l * t / np.maximum(m, 1e-9)
+    l = np.clip(l @ np.array([[1.6605, -.5876, -.0728], [-.1246, 1.1329, -.0083], [-.0182, -.1006, 1.1187]]).T, 0, 1); o = l ** (1 / 2.2)
+    with open(path, 'w') as f: f.write(f'LUT_3D_SIZE {n}\n' + '\n'.join('%.6f %.6f %.6f' % tuple(z) for z in o))
+def sdr(path):
+    """the file itself, or for HDR footage a converted copy kept in the reel-editor cache"""
+    k = probe(path)['hdr']
+    if not k: return path
+    import hashlib; st = os.stat(path); d = os.path.join(os.path.expanduser('~'), '.reel-editor', 'cache'); os.makedirs(d, exist_ok=True)
+    out = os.path.join(d, hashlib.sha1(f'{os.path.abspath(path)}{st.st_size}{st.st_mtime_ns}v1'.encode()).hexdigest()[:16] + '.mp4')
+    if not os.path.exists(out):
+        print(f'{os.path.basename(path)} is HDR: converting its colours once', flush=True); hdr_cube(k, os.path.join(d, k + '.cube')); tmp = os.path.basename(out)[:-4] + '.part.mp4'
+        run(['-i', os.path.abspath(path), '-an', '-vf', f'scale=in_color_matrix=bt2020:in_range=tv:out_range=pc,format=gbrp10le,lut3d={k}.cube,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-fps_mode', 'passthrough', '-c:v', 'libx264', '-preset', 'fast', '-crf', 10,
+             '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', tmp], cwd=d); os.replace(os.path.join(d, tmp), out)
+    return out
 def rgb(h): h = h.lstrip('#'); return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 def smooth(x): x = min(1, max(0, x)); return x * x * (3 - 2 * x)
 def ease(x): x = min(1, max(0, x)); return 1 - (1 - x) ** 3
@@ -105,7 +135,8 @@ def cmd_draft(o):
         prev = w['b']
     base = os.path.dirname(os.path.abspath(o.out)); rel = lambda p: os.path.relpath(os.path.abspath(p), base).replace('\\', '/')
     isvid = not o.voice.lower().endswith(('.wav', '.mp3', '.m4a', '.aac', '.ogg', '.flac'))
-    plan = dict(style=o.style, voice=rel(o.voice), words=rel(o.words), segments=seg, fix={}, keep_case=[], captions=True,
+    if isvid: warn_quality(o.voice); sf = meta(o.voice)['fps']; fps = min((24, 25, 30), key=lambda v: abs(v - (sf / 2 if sf > 45 else sf)))
+    plan = dict(style=o.style, voice=rel(o.voice), words=rel(o.words), fps=fps if isvid else st['fps'], segments=seg, fix={}, keep_case=[], captions=True, colour={},
                 shots=[dict(at=0, src='voice' if isvid else 'PUT-A-CLIP-HERE.mp4')], titles=[], flashes=[], popups=[], sfx=[], music=None)
     if os.path.exists(o.out) and not o.force: die(f'{o.out} exists. Use --force to start it over.')
     json.dump(plan, open(o.out, 'w', encoding='utf8'), ensure_ascii=False, indent=1)
@@ -222,13 +253,17 @@ def arrive(im, how, q, W, H, cx, cy, where):
     if z == 1 and not dy: return im, op
     M = np.float32([[z, 0, cx * W * (1 - z)], [0, z, cy * H * (1 - z) + dy]]); pm = im.astype(np.float32); pm[..., :3] *= pm[..., 3:] / 255; pm = cv2.warpAffine(pm, M, (W, H))
     a = np.maximum(pm[..., 3:], 1e-3); pm[..., :3] = np.clip(pm[..., :3] * 255 / a, 0, 255); return pm.astype(np.uint8), op
-def text_block(lines, W, H, cx, cy, u, align='center', glow=0, max_w=.86, alpha=None):
+def text_block(lines, W, H, cx, cy, u, align='center', glow=0, max_w=.86, alpha=None, cursor=None):
     """lines: [{text, font, size, color, tracking, leading, gap}] -> RGBA picture the size of the frame"""
     im = Image.new('RGBA', (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(im); rows = []; y = 0
     scale = min(1, *(max_w * W / max(1, text_width(l['text'], font(l['font'], l['size'] * u), l['tracking'], l.get('space', 0))) for l in lines))
     for i, l in enumerate(lines):
         f = font(l['font'], l['size'] * u * scale); y += f.size * l.get('leading', 1) + (l.get('gap', 0) * u if i else 0); rows.append((l, f, y))
     top = rows[0][1].size * .28; off = cy * H - (y + top) / 2
+    for l, f, by in rows:                                 # a coloured strip behind a line
+        if l.get('box'):
+            b = l['box']; w = text_width(l['text'], f, l['tracking'], l.get('space', 0)); x = l.get('x', cx) * W - (w / 2 if align == 'center' else 0); q = b.get('pad', .2) * f.size
+            d.rectangle([x - q, by + off - f.size * b.get('up', .86), x + w + q, by + off + f.size * b.get('down', .32)], fill=rgb(b['color']) + (255,))
     for n, (l, f, by) in enumerate(rows):
         al = alpha[n] if alpha else None
         w = text_width(l['text'], f, l['tracking'], l.get('space', 0)); x = l.get('x', cx) * W - (w / 2 if align == 'center' else 0)
@@ -236,6 +271,8 @@ def text_block(lines, W, H, cx, cy, u, align='center', glow=0, max_w=.86, alpha=
             xx = x; k = l['stroke']
             for i, ch in enumerate(l['text']): d.text((xx, by + off), ch, font=f, fill=k['color'], anchor='ls', stroke_width=max(1, round(k['w'] * f.size)), stroke_fill=k['color']); xx += (f.getlength(l['text'][i:i + 2]) - f.getlength(l['text'][i + 1]) if i + 1 < len(l['text']) else 0) + l['tracking'] * f.size
         draw_text(d, x, by + off, l['text'], f, l['tracking'], rgb(l['color']) + (255,), l.get('space', 0), al)
+        if cursor and cursor[0] == n:
+            xx = x + text_width(l['text'][:cursor[1]], f, l['tracking'], l.get('space', 0)) + .06 * f.size; d.rectangle([xx, by + off - f.size * .8, xx + max(2, .035 * f.size), by + off + f.size * .2], fill=rgb(l['color']) + (255,))
     if glow:
         g = im.filter(ImageFilter.GaussianBlur(glow * u)); g.putalpha(g.getchannel('A').point(lambda v: int(v * .7))); im = Image.alpha_composite(g, im)
     return np.asarray(im)
@@ -270,10 +307,34 @@ def apply_grade(fr, lut, sat):
         g = cv2.cvtColor(cv2.cvtColor(fr, cv2.COLOR_RGB2GRAY), cv2.COLOR_GRAY2RGB); fr = cv2.addWeighted(fr, sat, g, 1 - sat, 0)
     return fr
 
+def colour_lut(c):
+    """correction first: exposure (stops), warmth, tint, blacks, shadows, contrast. All 0 = untouched. Returns a table and a saturation"""
+    bad = set(c) - {'exposure', 'warmth', 'tint', 'blacks', 'whites', 'shadows', 'contrast', 'sat'}
+    if bad: die(f"colour: no setting {', '.join(bad)} (exposure, warmth, tint, blacks, whites, shadows, contrast, sat)")
+    x = np.linspace(0, 1, 256); w, t = c.get('warmth', 0), c.get('tint', 0); g = np.array([1 + .25 * w + .06 * t, 1 - .12 * t, 1 - .25 * w + .06 * t]); g /= g @ [.2126, .7152, .0722]; lut = np.zeros((256, 1, 3), np.uint8); sm = lambda v: v * v * (3 - 2 * v)
+    for i in range(3):
+        y = np.clip((x - c.get('blacks', 0)) / max(.05, 1 - c.get('blacks', 0) - c.get('whites', 0)), 0, 1); l = y ** 2.2 * g[i] * 2 ** c.get('exposure', 0)
+        l = np.where(l <= .7, l, .7 + .3 * (1 - np.exp(-(l - .7) / .3))) if l.max() > 1 else l; y = l ** (1 / 2.2)   # bright parts roll off, they don't clip
+        y = y + c.get('shadows', 0) * 4 * y * np.clip(1 - y, 0, 1) ** 3; k = c.get('contrast', 0); y = y * (1 - k) + sm(np.clip(y, 0, 1)) * k; lut[:, 0, i] = np.clip(y * 255 + .5, 0, 255)
+    return lut, 1 + c.get('sat', 0)
+def suggest_colour(frames):
+    """careful starting values from the picture's own black, white and neutral areas. Never aimed at skin brightness: skin is meant to stay the person's own"""
+    P = np.concatenate([cv2.resize(f, (90, 160), interpolation=cv2.INTER_AREA).reshape(-1, 3) for f in frames]).astype(np.float32) / 255; Y = P @ np.float32([.2126, .7152, .0722]); lo, hi, mid = np.percentile(Y, [.5, 99.5, 50]); c = {}
+    if lo > .05: c['blacks'] = round(float(min(.12, (lo - .03) * .8)), 3)
+    if hi < .88: c['whites'] = round(float(min(.12, (.95 - hi) * .6)), 3)
+    if mid < .3: c['exposure'] = round(float(min(.5, math.log2(.36 / max(mid, .1)) * .6)), 2)
+    if mid > .68: c['exposure'] = round(float(max(-.4, math.log2(.58 / mid) * 1.1)), 2)
+    n = P[(P.max(1) - P.min(1) < .12) & (Y > .3) & (Y < .92)]
+    if len(n) > .03 * len(P):
+        r_, _, b_ = n.mean(0); d = float(r_ - b_)
+        if abs(d) > .02: c['warmth'] = round(-max(-.25, min(.25, d * 1.6)), 2)
+    s_ = np.percentile(Y, [10, 90]); c['contrast'] = .12 if s_[1] - s_[0] < .45 else .05
+    return c
+
 class Reader:
     """reads one clip forward at the frames we ask for"""
     def __init__(s, path, box):
-        s.c = cv2.VideoCapture(path)
+        s.c = cv2.VideoCapture(sdr(path))
         if not s.c.isOpened(): die(f'cannot open {path}')
         s.fps = s.c.get(cv2.CAP_PROP_FPS) or 30; s.i = -1; s.fr = None; s.img = None; s.box = box; s.path = path
     def at(s, t):
@@ -296,15 +357,26 @@ def frame_to(fr, W, H, zoom, cx, cy, fit):
     if fit == 'contain':
         k = min(W / w, H / h) * zoom; r = cv2.resize(fr, (max(1, int(w * k)), max(1, int(h * k))), interpolation=cv2.INTER_AREA); out = np.zeros((H, W, 3), np.uint8); out[:] = fr[2, 2]
         rh, rw = min(H, r.shape[0]), min(W, r.shape[1]); y, x = (H - rh) // 2, (W - rw) // 2; out[y:y + rh, x:x + rw] = r[(r.shape[0] - rh) // 2:][:rh, (r.shape[1] - rw) // 2:][:, :rw]; return out
+    b = max(W / w, H / h) * 1.3
+    if b < .95: fr = cv2.resize(fr, (round(w * b), round(h * b)), interpolation=cv2.INTER_AREA); h, w = fr.shape[:2]   # 4K and wide clips: shrink cleanly first
     k = max(W / w, H / h) * zoom; vw, vh = W / k, H / k; x = min(max(cx * w - vw / 2, 0), w - vw); y = min(max(cy * h - vh / 2, 0), h - vh)
     M = np.float32([[k, 0, -x * k], [0, k, -y * k]])
-    return cv2.warpAffine(fr, M, (W, H), flags=cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
+    if k < 1: return cv2.warpAffine(fr, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    o = cv2.warpAffine(fr, M, (W, H), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REPLICATE)
+    if k > 1.05: a = min(.45, (k - 1) * .7); o = cv2.addWeighted(o, 1 + a, cv2.GaussianBlur(o, (0, 0), .9 * k), -a, 0)   # an enlarged picture gets its edges back
+    return o
 
 class Renderer:
     def __init__(s, plan):
         s.p = plan; s.st = plan.st; s.src = {}; s.cache = {}; s.trk = {}
         s.W, s.H, s.u = plan.W, plan.H, plan.u
         for t in plan.p.get('titles', []) + plan.p.get('popups', []): t.setdefault('to', plan.shot(t['at'])['end'])
+    def correct(s, x, fr):
+        c = x.get('colour'); every = s.p.p.get('colour', {}); c = every.get(x['src'], {}) if c is None else c
+        if not c: return fr
+        k = ('col', json.dumps(c, sort_keys=True))
+        if k not in s.cache: s.cache[k] = colour_lut(c)
+        return apply_grade(fr, *s.cache[k])
     def reader(s, x):
         k = id(x)
         if k not in s.src:
@@ -325,7 +397,7 @@ class Renderer:
             e = ease((q - x.get('move_at', 0)) / M['punch_s']); z *= 1 + M['punch'] * (e if mv == 'punch' else 1 - e)
         elif mv != 'none': die(f"shot at {x['at']}: no move '{mv}' (none, push, pull, punch, punch_out)")
         wd = x.get('frame', s.p.p.get('frame', s.st.get('frame'))); W, H = (round(wd['box'][2] * s.W), round(wd['box'][3] * s.H)) if wd else (s.W, s.H)
-        fr = frame_to(s.reader(x).at(T), W, H, z, cx, cy, x.get('fit', 'cover'))
+        fr = frame_to(s.reader(x).at(T), W, H, z, cx, cy, x.get('fit', 'cover')); fr = s.correct(x, fr)
         g = x.get('grade', s.p.p.get('grade', s.st['grade']['strength']))
         key = ('lut', g); lut = s.cache.setdefault(key, grade_lut(s.st['grade'], g))
         if lut is not None: fr = apply_grade(fr, lut, 1 - (1 - s.st['grade']['sat']) * g)
@@ -346,7 +418,7 @@ class Renderer:
             if fit == 'contain':                             # the whole picture, no bars: the box shrinks to it
                 k = min(w / raw.shape[1], h / raw.shape[0]); nw, nh = max(1, round(raw.shape[1] * k)), max(1, round(raw.shape[0] * k)); ox, oy = (w - nw) // 2, (h - nh) // 2; w, h = nw, nh
             else: ox = oy = 0
-            cut = lambda z: frame_to(z, w, h, l.get('zoom', 1), l.get('cx', .5), l.get('cy', .5), 'cover'); pic = cut(raw)
+            cut = lambda z: frame_to(z, w, h, l.get('zoom', 1), l.get('cx', .5), l.get('cy', .5), 'cover'); pic = s.correct(l, cut(raw))
             g = l.get('grade', 0 if still else s.p.p.get('grade', s.st['grade']['strength'])); lut = grade_lut(s.st['grade'], g)
             if lut is not None: pic = apply_grade(pic, lut, 1 - (1 - s.st['grade']['sat']) * g)
             m = Image.new('L', (w, h), 0 if l.get('radius') else 255)
@@ -422,9 +494,18 @@ class Renderer:
                 else: v = [(min(1, max(0, (q - st + 1 / s.p.fps) / .2)) if how == 'fade' or l.get('at') else 1.) if q >= st - 1e-6 else 0.] * m
                 if gone == 'random' and left < .35: v = [x * min(1, max(0, (left - z * .2) / .15)) for x, z in zip(v, rnd)]
                 al.append(v)
+            if how == 'type' and ti.get('cursor') and min(min(v) for v in al) < 1:
+                n = max([i for i, v in enumerate(al) if max(v) > 0], default=0); kw['cursor'] = (n, int(sum(v > 0 for v in al[n])))
             if min(min(v) for v in al) >= 1: al = None
         if gone not in ('cut', 'fade', 'blur', 'random'): die(f"title at {ti['at']}: out is cut, fade, blur or random")
         im = s.block(('t', id(ti)), ls, s.W, s.H, cx, cy, s.u, **kw) if al is None else text_block(ls, s.W, s.H, cx, cy, s.u, alpha=al, **kw)
+        if ti.get('stars'):
+            k = ('stars', id(ti))
+            if k not in s.cache:
+                a = Image.new('L', (s.W * 2, s.H * 2), 0); d = ImageDraw.Draw(a)
+                for sx, sy, sz in ti['stars']: d.polygon([(2 * (sx * s.W + sz * s.u / 2 * (1 if i % 2 == 0 else .4) * math.sin(i * math.pi / 5)), 2 * (sy * s.H - sz * s.u / 2 * (1 if i % 2 == 0 else .4) * math.cos(i * math.pi / 5))) for i in range(10)], fill=255)
+                z = Image.new('RGBA', (s.W, s.H), rgb(ti.get('star_color', '#FBDDE6')) + (0,)); z.putalpha(a.resize((s.W, s.H), Image.LANCZOS)); s.cache[k] = z
+            im = np.asarray(Image.alpha_composite(s.cache[k], Image.fromarray(im)))
         k = min(1, (q + 1 / s.p.fps) / .25) if how == 'blur' else 1
         if gone in ('fade', 'blur'): k = min(k, max(0, left / .25)) if gone == 'blur' or how == 'blur' else k; op *= min(1, max(0, left / .25)) if gone == 'fade' else 1
         if k < 1:
@@ -525,7 +606,7 @@ def cmd_preview(o):
 # ---------- sound
 def db(x): return 10 ** (x / 20)
 def mix(p, out):
-    n = int(math.ceil(p.dur * SR)); v = audio(p.f(p.p['voice'])) if p.p.get('voice') else np.zeros(n, np.float32); y = np.zeros(n, np.float32); fd = int(.006 * SR); m = p.st['mix']
+    n = int(math.ceil(p.dur * SR)); v = audio(p.f(p.p.get('voice_sound') or p.p['voice'])) if p.p.get('voice') else np.zeros(n, np.float32); y = np.zeros(n, np.float32); fd = int(.006 * SR); m = p.st['mix']
     for (a, b), o in zip(p.seg, p.off):
         c = v[int(a * SR):int(b * SR)].copy(); k = min(fd, len(c) // 2)
         if k: c[:k] *= np.linspace(0, 1, k); c[-k:] *= np.linspace(1, 0, k)
@@ -557,7 +638,7 @@ def cmd_render(o):
     if o.draft: p.W, p.H, p.u = p.W // 4 * 2, p.H // 4 * 2, p.u * (p.W // 4 * 2) / p.W
     R = Renderer(p); n = int(round(p.dur * p.fps)); wav = os.path.splitext(o.out)[0] + '.mix.wav'; os.makedirs(os.path.dirname(os.path.abspath(o.out)), exist_ok=True); mix(p, wav)
     a = ['-hide_banner', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{p.W}x{p.H}', '-r', p.fps, '-i', '-', '-i', wav, '-af', f"loudnorm=I={p.st['mix']['lufs']}:TP=-1.5:LRA=11", '-ar', SR, '-ac', 2,
-         '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-preset', 'veryfast' if o.draft else 'medium', '-crf', 26 if o.draft else 17, '-c:a', 'aac', '-b:a', '256k', '-t', f'{n / p.fps:.4f}', '-movflags', '+faststart', o.out]
+         '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-preset', 'veryfast' if o.draft else 'medium', '-crf', 26 if o.draft else 15, '-c:a', 'aac', '-b:a', '256k', '-t', f'{n / p.fps:.4f}', '-movflags', '+faststart', o.out]
     e = subprocess.Popen([FF, *map(str, a)], stdin=subprocess.PIPE)
     try:
         for i in range(n):
@@ -575,7 +656,7 @@ def cmd_study(o):
         src = os.path.join(o.out, 'reference.mp4'); a = [sys.executable, '-m', 'yt_dlp', '--no-playlist', '-f', 'bv*[height<=1920]+ba/b', '--merge-output-format', 'mp4', '-o', src]
         if shutil.which('node'): a += ['--js-runtimes', 'node']
         if subprocess.run(a + [o.file]).returncode or not os.path.exists(src): die('that link would not download. Save the video and give me the file.')
-    m = meta(src); a, b = o.start, min(o.end or m['dur'], m['dur']); c = cv2.VideoCapture(src); c.set(cv2.CAP_PROP_POS_MSEC, a * 1000); prev = None; cuts = []; px = []; i = 0
+    m = meta(src); a, b = o.start, min(o.end or m['dur'], m['dur']); c = cv2.VideoCapture(sdr(src)); c.set(cv2.CAP_PROP_POS_MSEC, a * 1000); prev = None; cuts = []; px = []; i = 0
     small = (96, 170) if m['h'] > m['w'] else (170, 96); tw = 216 if m['h'] > m['w'] else 384; th = int(tw * m['h'] / m['w']); tiles = []; nxt = a
     while True:
         ok, f = c.read(); t = a + i / m['fps']; i += 1
@@ -652,6 +733,57 @@ def cmd_add(o):
         p = os.path.join(d, *rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'wb').write(z.read(i))
     print(f'Added. Use it with: style {n}')
 
+def cmd_colour(o):
+    """before and after for every recording in the plan, with starting values to judge by eye"""
+    p = Plan(o.plan); out = os.path.join(p.dir, 'colour'); os.makedirs(out, exist_ok=True); D = p.p.setdefault('colour', {}); T = {}
+    for x in p.shots:
+        for y in [x] + x.get('layers', []):
+            if 'src' in y and not y['src'].lower().endswith(('.jpg', '.jpeg', '.png', '.webp')): m = (x['at'] + x['end']) / 2; T.setdefault(y['src'], []).append(p.src_time(m) if y['src'] == 'voice' else y.get('in', 0) + (x['end'] - x['at']) / 2)
+    for n, (src, ts) in enumerate(T.items()):
+        R = Reader(p.f(p.p['voice'] if src == 'voice' else src), None); ts = sorted(ts)[::max(1, len(ts) // 4)][:4]; F = [R.at(t).copy() for t in ts]
+        if o.auto and src not in D: D[src] = suggest_colour(F)
+        lut = colour_lut(D.get(src, {})); rows = []
+        for q in (F, [apply_grade(f, *lut) for f in F]): rows.append(np.hstack([cv2.resize(f, (int(560 * f.shape[1] / f.shape[0]), 560), interpolation=cv2.INTER_AREA) for f in q]))
+        f = os.path.join(out, f'{n + 1:02d}_' + re.sub(r'\W+', '_', os.path.splitext(os.path.basename(src))[0]) + '.jpg'); cv2.imwrite(f, cv2.cvtColor(np.vstack(rows), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 93]); print(f'{src}: {json.dumps(D.get(src, {}))}\n  top = before, bottom = after: {f}')
+    if o.auto: raw = load(o.plan); raw['colour'] = D; json.dump(raw, open(o.plan, 'w', encoding='utf8'), ensure_ascii=False, indent=1); print('written into the plan')
+PARTS = ('raw', 'broll', 'photos', 'brand', 'finished')
+def cmd_person(o):
+    d = os.path.join(o.folder, re.sub(r'[\\/:*?"<>|]+', '', o.name).strip() or die('give the person a name'))
+    for k in PARTS: os.makedirs(os.path.join(d, k), exist_ok=True)
+    n = os.path.join(d, 'notes.md')
+    if not os.path.exists(n): open(n, 'w', encoding='utf8').write(f'# {o.name}\n\n- Style:\n- Talks about:\n- Names and words to spell right:\n- Colours, fonts, logo (files in brand/):\n- Usual ending / call to action:\n- Never:\n\n## Rules they approved\n\n## Ideas waiting for a yes\n')
+    print(d)
+def cmd_library(o):
+    """a list of every clip and photo, with a still each. What it shows is written in by whoever looks"""
+    out = os.path.join(o.folder, 'library.json'); old = {x['file']: x for x in load(out)} if os.path.exists(out) else {}; L = []; tiles = []
+    for f in sorted(glob.glob(os.path.join(o.folder, '**', '*'), recursive=True)):
+        e = f.lower().rsplit('.', 1)[-1]; rel = os.path.relpath(f, o.folder).replace('\\', '/')
+        if e not in ('mp4', 'mov', 'm4v', 'webm', 'jpg', 'jpeg', 'png', 'webp') or rel == 'library.jpg' or rel.split('/')[0] in ('raw', 'finished'): continue
+        try:
+            if e in ('jpg', 'jpeg', 'png', 'webp'): fr = Still(f).fr; x = dict(file=rel, size=[fr.shape[1], fr.shape[0]])
+            else: m = meta(f); R = Reader(f, None); fr = R.at(m['dur'] * .4); R.c.release(); x = dict(file=rel, seconds=round(m['dur'], 1), size=[m['w'], m['h']])
+        except (SystemExit, OSError) as err: print(f'could not read {rel}: {err}'); continue
+        L.append({**x, 'shows': '', 'tags': [], 'used': [], **{k: v for k, v in old.get(rel, {}).items() if k in ('shows', 'tags', 'used', 'best')}}); k = min(210 / fr.shape[1], 300 / fr.shape[0]); t = np.full((330, 216, 3), 255, np.uint8); s = cv2.resize(fr, (max(1, int(fr.shape[1] * k)), max(1, int(fr.shape[0] * k))), interpolation=cv2.INTER_AREA); t[:s.shape[0], :s.shape[1]] = s; cv2.putText(t, f'{len(L)}. {os.path.basename(rel)[:22]}', (2, 320), 0, .42, (0, 0, 0), 1, cv2.LINE_AA); tiles.append(t)
+    if not L: die('no clips or photos in that folder yet')
+    json.dump(L, open(out, 'w', encoding='utf8'), ensure_ascii=False, indent=1); tiles += [np.full((330, 216, 3), 255, np.uint8)] * (-len(tiles) % 8); cv2.imwrite(os.path.join(o.folder, 'library.jpg'), cv2.cvtColor(np.vstack([np.hstack(tiles[i:i + 8]) for i in range(0, len(tiles), 8)]), cv2.COLOR_RGB2BGR))
+    gone = set(old) - {x['file'] for x in L}; print(f"{len(L)} items, {sum(not x['shows'] for x in L)} still need 'shows' and 'tags' -> {out}" + (f'\nno longer there: {", ".join(sorted(gone))}' if gone else ''))
+def cmd_get(o):
+    """a file from a shared link (Google Drive, Dropbox, a direct link), byte for byte"""
+    u = o.link; os.makedirs(o.out, exist_ok=True); m = re.search(r'(?:/d/|[?&]id=)([\w-]{20,})', u)
+    if 'drive.google.com/drive' in u: die('that is a folder link. Share the link of each video, or connect Google Drive to Claude.')
+    if m and 'google.com' in u: u = f'https://drive.usercontent.google.com/download?id={m.group(1)}&export=download&confirm=t'
+    elif 'dropbox.com' in u: u = re.sub(r'([?&])dl=0', r'\1dl=1', u)
+    try: q = urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'Mozilla/5.0'}), timeout=60)
+    except Exception as e: die(f'the link did not open ({e}). Is it set to "Anyone with the link"?')
+    if 'text/html' in q.headers.get('Content-Type', ''): die('the link gave a web page, not the file. In Drive: Share, General access, "Anyone with the link". A very popular file can also be over its daily limit.')
+    n = q.headers.get_filename() or os.path.basename(urllib.parse.urlparse(u).path) or 'video.mp4'; n = re.sub(r'[\\/:*?"<>|]+', '_', os.path.basename(n)).lstrip('.') or 'video.mp4'; f = os.path.join(o.out, n); i = 1
+    while os.path.exists(f): f = os.path.join(o.out, f'{i}_{n}'); i += 1
+    want = int(q.headers.get('Content-Length') or 0)
+    with open(f, 'wb') as w: shutil.copyfileobj(q, w, 1 << 20)
+    if want and os.path.getsize(f) != want: os.remove(f); die('the download was cut short. Try again.')
+    print(f'{f}  ({os.path.getsize(f) / 1e6:.1f} MB)')
+    if f.lower().endswith(('.mp4', '.mov', '.m4v', '.webm')): warn_quality(f)
+
 def cmd_check(o):
     import importlib; ok = True
     for m in ('numpy', 'cv2', 'PIL', 'onnxruntime', 'faster_whisper'):
@@ -663,6 +795,10 @@ if __name__ == '__main__':
     if hasattr(sys.stdout, 'reconfigure'): sys.stdout.reconfigure(encoding='utf8')
     P = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); S = P.add_subparsers(dest='cmd', required=True)
     S.add_parser('check'); S.add_parser('styles')
+    q = S.add_parser('colour'); q.add_argument('plan'); q.add_argument('--auto', action='store_true')
+    q = S.add_parser('person'); q.add_argument('name'); q.add_argument('--folder', default='people')
+    q = S.add_parser('library'); q.add_argument('folder')
+    q = S.add_parser('get'); q.add_argument('link'); q.add_argument('--out', default='.')
     q = S.add_parser('words'); q.add_argument('file'); q.add_argument('--out', default='words.json'); q.add_argument('--model', default='small'); q.add_argument('--lang', default='en', help='en, yo, fr... or auto')
     q = S.add_parser('draft'); q.add_argument('words'); q.add_argument('--voice', required=True); q.add_argument('--style', required=True); q.add_argument('--out', default='plan.json'); q.add_argument('--drop', help='word numbers to leave out, e.g. 0-6,20-31'); q.add_argument('--force', action='store_true')
     q = S.add_parser('script'); q.add_argument('plan')
