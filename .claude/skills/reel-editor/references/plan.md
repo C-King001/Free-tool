@@ -23,6 +23,7 @@ Paths are relative to the plan. **Every `at` and `to` is in seconds on the final
 
 - **segments:** pieces of the *recording* to keep, in its own seconds. `draft` writes them. Changing them moves everything after, so settle the cut before placing things.
 - **fix:** wrong word to right word, one word each (`""` hides it from captions). **keep_case:** words that keep their capitals. **emphasis:** words that get the style's `emphasis_color`.
+- **fits, why:** on every shot or layer that is a clip or photo: how it belongs (`exact`, `idea`, `mood`) and the reason. See [broll.md](broll.md). `"people": "ok"` once you have checked who is in it. `v`: 2 and `measured` are the program's own; leave them.
 - **shots:** each lasts until the next one starts. Start a shot 1 or 2 frames (0.05 s) before its word.
   - `src`: a clip, a picture, or `"voice"` (the talking recording, always in sync). `in`: where to start in the clip.
   - `move`: `none`, `push` (slow in), `pull` (slow out), `punch` (fast zoom in; `move_at` seconds into the shot), `punch_out`.
@@ -42,7 +43,7 @@ Paths are relative to the plan. **Every `at` and `to` is in seconds on the final
 - **popups:** a phone notification, or `{"kind": "search", "text": "random fade-in", "at": 4, "to": 6, "y": 0.3, "w": 0.52}` for a search bar that types.
 - **sfx:** `whoosh click pop notify typing riser flash flicker`, or a file. A whoosh peaks and a riser ends at `at`. `len` in seconds, `gain` in dB.
 - **music:** sits well under the voice; `gain` moves it.
-- **colour:** correction per recording, see [colour.md](colour.md). **voice_sound:** a cleaned sound file used in place of the recording's own sound (same timing). **fps:** set by `draft` from the recording.
+- **colour:** correction per recording, **look** and **lut:** see [colour.md](colour.md). **voice_sound:** a cleaned sound file used in place of the recording's own sound (same timing). **fps:** set by `draft` from the recording.
 - **titles, extra:** `cursor: true` shows a typing cursor with `in: "type"`; a line's `box: {"color": "#FBF7A0", "pad": 0.2}` puts a strip behind it; `stars: [[x, y, size], ...]` and `star_color` add stars.
 - **override:** change style numbers for this video only: `"override": {"caption": {"size": 52}}`. Card colour per card: `"color": "#..."`.
 - **size:** `[1080, 1920]`; `[1080, 1350]` and `[1080, 1080]` also work.
@@ -74,4 +75,4 @@ Styles 3 to 8 are built on these. Each style already knows its fonts, sizes, col
 - **layers**, more: `rot`, `border` with `border_color` (photo print), `shadow`, `float` (drifts), `behind` (the person passes in front), `enter: "blur"`, `exit: "fade"`.
 - **shots**, more: `enter`: `leak` (warm light), `invert` (negative flash), `soft` (melts out of focus and back). `look`: `"bw"` or a colour to tint it. `caption: {...}` changes the captions for that shot.
 - **Counting numbers:** a title line `{"count": [0, 300], "before": "$", "after": "k", "count_s": 1}`.
-- `grade` in the plan (0 to 1) turns the style's whole look up or down, dark corners and glow included.
+- `grade` in the plan or on a shot (0 to 1) turns the style's whole look up or down, dark corners and glow included.

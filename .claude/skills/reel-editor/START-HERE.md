@@ -43,13 +43,15 @@ Send the original from your phone. WhatsApp squeezes videos and you can't get th
 | 7 | Night Shift | tech, AI tools, editing |
 | 8 | Street Poster | interviews, photo, fashion |
 
-Not sure? Say *"pick the best style for this."*
+**First time? Just send your video.** It shows you a few seconds of it in all eight styles, tells you which one it would pick, and you answer with a number. It remembers your choice on a computer; in a chat app, say the name next time. You can switch whenever you like, or say *"pick the best style for this."*
+
+**Love the colours of a film or a photo?** Send a picture of it and say *"match these colours."*
 
 **Seen an edit you love?** Drop that video in too and say *"Edit mine like this, and save the style as ___."*
 
 ## 4. Check it
 
-It shows you the plan, then the video. Watch it with sound: it can't hear. Then talk to it like a person: "captions bigger", "cut the second story", "that name is wrong".
+It uses only the clips that fit what you are saying, and tells you which ones it left out and why. It shows you the plan, then the video. Watch it with sound: it can't hear. Then talk to it like a person: "captions bigger", "cut the second story", "that name is wrong".
 
 **Filming tips:** 1080p or 4K, clean lens, light on your face, space above your head, chest in the frame. Film 5 to 10 short clips of what you talk about.
 

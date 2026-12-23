@@ -14,7 +14,7 @@ Order: good file, then correction, then (maybe) a look. A look on an uncorrected
 
 ## 2. Correction
 
-`reel.py colour plan.json --auto` measures each clip, writes gentle starting values into the plan, and saves before/after pictures. **Open them.** Then adjust and run it again without `--auto`:
+`reel.py colour plan.json --auto` measures each clip, writes gentle starting values into the plan, and saves a picture for each with three rows: **as filmed, corrected, with the look. Open them.** Then adjust and run it again without `--auto`:
 
 ```json
 "colour": {"voice": {"exposure": 0.2, "warmth": -0.1, "shadows": 0.06, "contrast": 0.1}, "clips/desk.mp4": {"warmth": 0.08}}
@@ -33,4 +33,13 @@ A shot can have its own `colour`. Judge in this order: is the black of the hair 
 
 ## 3. The look
 
-`grade` (0 to 1) is the style's look, on top. 0 is off. If someone says it looks blurry, foggy or filtered: set `grade` to 0, check `blacks`, and compare a still with the original side by side.
+Each built-in style carries a `look`: numbers measured from the videos it was learned from (49 in all). How deep the darks are, how bright the brights, which tint sits in the darks, the middle and the brights, how strong the colours are. The program measures the person's own footage the same way and moves it towards that. So the same style is adjusted differently for a dark room and for a sunny car.
+
+- **Strength:** `grade` in the plan or on one shot, 0 to 1. Leave it out for the style's own (0.45 to 0.75). 0 is off.
+- **Built in:** blacks never go up (that is what looks foggy), skin is not lightened and keeps its colour, white stays white. Skin is found by colour, so wood, sand and beige walls move less too.
+- **B-roll** gets the same look, more gently in the light, so everything feels like one day. Screens and graphics are left alone.
+- **A look they love:** `colour plan.json --auto --like still1.jpg still2.jpg` (or a video). A film still, a photo, another creator's reel. Several stills beat one; use ones with the same kind of scene as theirs. Only numbers are kept. To keep it for good, copy `look` from the plan into their own style.
+- **A `.cube` file** from another app or a colour skill: `"lut": "warm.cube"` in the plan; `grade` sets how much. It replaces the style's look. Skin follows it only a little, on purpose.
+- It changes colour, not light. A bright day can become a darker, cooler day, not a night.
+
+Judge it like this: cover the captions, compare the last two rows. Is the face still that person? Is the black still black? Does it feel like the style? If someone says it looks blurry, foggy or filtered: `grade` 0.3 or 0, check `blacks`, and compare a still with the original side by side.

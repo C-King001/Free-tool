@@ -4,6 +4,8 @@ A skill that edits raw footage into finished reels, in eight built-in styles or 
 
 Made for Claude. It is plain instructions plus a Python program, so other AIs that can run Python can use it too.
 
+**What it does by itself:** cuts the pauses, looks at every clip and uses only the ones that fit your words, corrects the picture and gives it the style's own colours, writes the captions. On your first video it shows you all eight styles to pick from.
+
 **Share a style you saved:** *"Share my bold-captions style."* You get a small zip. The other person gives it to their Claude and says *"Add this style."*
 
 **Best quality:** send the original file with a Google Drive link ("Anyone with the link"), not through a chat app. Film in 1080p or 4K.

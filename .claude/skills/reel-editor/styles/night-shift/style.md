@@ -20,7 +20,7 @@
 
 ## The colour
 
-Dark, warm lamps against blue-green shadows, darker corners. Correct first; use `grade` 0.7 or less on dark skin or dim rooms so faces stay clear.
+Dark, warm lamps against blue-green shadows, darker corners. Measured from seven videos and done by `colour --auto`: half the picture is really dark. In dim rooms use `grade` 0.5 so faces stay clear.
 
 ## Three signature moves
 

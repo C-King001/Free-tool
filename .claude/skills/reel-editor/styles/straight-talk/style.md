@@ -33,7 +33,7 @@ Learned from seven TikToks by @itsvirtuee, a member of the team that made this s
   | Series name | `InterTight-800`, 120 white then 140 "#FBF3A2", y 0.53 | repeating series |
 - **Typing:** `in: "type"`, `cursor: true`, `cps` 12 to 16. Two lines at most.
 - **Photo cards:** `layers`, 92% wide, square corners, `enter: "cut"`.
-- **Picture:** 30 fps. Natural phone colour: real blacks, warm skin, nothing faded. Correct it (`colour`), don't filter it.
+- **Picture:** 30 fps. Natural phone colour: real blacks, warm skin, nothing faded. Measured from seven videos: nearly neutral, a little warm in the middle. `colour --auto` does it; don't filter it more.
 
 ## Three signature moves
 

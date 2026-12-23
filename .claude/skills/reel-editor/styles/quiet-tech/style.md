@@ -38,7 +38,7 @@ No captions. The clips keep their own sound (`sound`) under quiet music. In `pla
 - **Captions:** Poppins Medium, about 2.5 % of frame height, very tight, lowercase, no punctuation, 1 to 3 words, no animation, no box, no highlight. Cream-white; near-black on white screens. Product and brand names keep their capitals (`keep_case`).
 - **Titles:** Poppins Bold with very tight letters and lines almost touching. Second line in Light, or smaller Bold. Capital On Each Main Word.
 - **Colours:** cream #FFFFF0, deep red #8E2F33 to #A8242C (accent, on pale walls or for one phrase), card blue #205796, cream page #FBF9E6, white page #FDFDFD. Swap red and blue for the client's brand.
-- **Picture:** warm, whites turned to cream, blacks stay black. The original reels are 24 fps and slightly faded; the fade is left out here because it makes phone footage look hazy. `grade` 0.6 suits plain phone footage, 0 to 0.3 if it is already graded, 0 for screen recordings. If they ask for the faded look: `"override": {"grade": {"r": [0.045, 0.97, 0.97], "g": [0.04, 0.955, 1.03], "b": [0.045, 0.85, 1.05], "sat": 0.88}}`. `fps` follows the recording, so movement stays smooth.
+- **Picture:** warm, whites turned to cream, blacks stay black. The original reels are 24 fps and slightly faded; the fade is left out here because it makes phone footage look hazy. Measured from nine reels and done by `colour --auto`; `grade` 0 to 0.3 if the footage is already graded, screens are left alone. If they ask for the faded look, say it makes phone footage hazy, and lower `sat` in `colour` to -0.12 instead. `fps` follows the recording, so movement stays smooth.
 - **Cuts:** hard cuts almost always. One `slide` (1.2 s) when two things are being put side by side.
 
 ## Signature moves

@@ -1,6 +1,6 @@
 ---
 name: reel-editor
-description: Edits raw footage into finished vertical reels (Reels, TikTok, Shorts) in one of eight built-in styles (Quiet Tech, Straight Talk, Big Idea, Main Character, Golden Hour, Highlighter, Night Shift, Street Poster) or in the style of any video the person drops in. Cuts pauses and bad takes, places b-roll, adds captions, big words behind the head, titles, pages, zooms, colour, sound effects and music, and renders the MP4. Use when someone gives a video, voiceover, clips or a Google Drive link and says edit this, make a reel, use style 3, add captions, cut my pauses; or gives a video they like and says edit mine like this, copy this style, save this style; or asks which styles there are, or wants to share or add a style.
+description: Edits raw footage into finished vertical reels (Reels, TikTok, Shorts) in one of eight built-in styles (Quiet Tech, Straight Talk, Big Idea, Main Character, Golden Hour, Highlighter, Night Shift, Street Poster) or in the style of any video the person drops in. Cuts pauses and bad takes, picks only the b-roll that fits the words, grades colour, adds captions, big words behind the head, titles, pages, zooms, sound effects and music, and renders the MP4. Use when someone gives a video, voiceover, clips or a Google Drive link and says edit this, make a reel, use style 3, add captions, cut my pauses, match these colours; or gives a video they like and says edit mine like this, copy this style, save this style; or asks which styles there are, or wants to share or add a style.
 ---
 
 # Reel editor
@@ -24,17 +24,28 @@ People can say the number or the name.
 | 7 | **Night Shift** | dark cinema colour, one word dead centre, squared paper, number badges | tech, editing, AI tools, setups |
 | 8 | **Street Poster** | giant yellow words behind people, film subtitles | street interviews, photo and fashion, events |
 
-`reel.py styles` lists these plus the person's own saved ones (marked `[yours]`).
+`reel.py styles` lists these plus the person's own saved ones (marked `[yours]`), and says if this person has a usual one.
 
 ## Which way in
 
 - **They name a style:** use it.
 - **They give a video or link they like** ("edit mine like this", "copy this"): learn it first with [references/copy-a-style.md](references/copy-a-style.md), then edit their footage with it. It stays saved for next time.
 - **They give a video and no footage of their own:** learn and save the style, then ask for their footage.
-- **Only their own footage, no style named:** pick the best fit, say which and why in one line, mention once that they can pick another from the table or drop in any video they like, and carry on.
+- **First video, no style named** (`reel.py styles` prints `FIRST TIME`): let them see before they choose. Do steps 1 to 4 below (draft it with your best guess for `--style`), then `reel.py colour plan.json --auto` and `reel.py try plan.json --from 0 --to 6.5 --key money,lost` (pick 5 to 8 strong seconds that end with a finished thought, and the words that carry it): that piece of *their* video in all eight styles. Look at it, send `styles/pick-a-style.mp4`, say which **one** you would pick for this video and why, and ask for a number. It takes 3 or 4 minutes on a normal computer; tell them. They want full versions of two or three? Make them.
+  When they choose: `reel.py usual <number>`, set `"style"` in the plan to it, and carry on from step 5.
+- **Later videos, no style named:** use their usual one and say so in one line. If this video clearly wants another (see "Choosing"), say which and why, and let them decide.
+- **"Which is best?"**: answer with one style and one reason, using "Choosing". Never a list.
 - **Two videos and it isn't clear which is which:** ask which one is theirs.
 - **They edit for several people, or ask where to keep b-roll:** [references/people.md](references/people.md).
 - **They want to pass a style on, or give you a style zip:** `reel.py share <style> --out <name>.zip`, `reel.py add <zip>`.
+
+## Choosing
+
+Go by the video, in this order: what it is for, what footage there is, how it was filmed.
+
+- **Hardly any b-roll:** 2, 3, 5 or 6. **Lots of good clips:** 1 or 7. **People, places, events:** 4 or 8.
+- **Teaching one idea:** 3. **Steps or tips:** 6, or 1 with products. **A true story, a confession:** 5, or 2 if it is light. **Launch, brand, property:** 4. **Screens and tools:** 7, or 1 if bright and clean.
+- 4 and 8 put words behind the head: they need space above it. 7 needs a dark or evenly lit room. 5 loves window light and evening sun.
 
 ## Getting ready
 
@@ -46,26 +57,27 @@ The last line setup prints is `PYTHON=<path>`: that is `PY`.
 
 ## Editing a video
 
-1. **Get the material.** Needed: a recording with the voice (talking to camera, or a voiceover), unless it is an unboxing or montage without one. For most styles also b-roll clips. Ask in one message for what is missing: which style, the clips, product names spelled right, the call to action, brand colour, music. Don't ask for what you can see.
+1. **Get the material.** Needed: a recording with the voice (talking to camera, or a voiceover), unless it is an unboxing or montage without one. For most styles also b-roll clips. Ask in one message for what is missing: the clips, product names spelled right, the call to action, brand colour, music. Don't ask for what you can see.
    A link (Google Drive, Dropbox): `reel.py get "<link>" --out <project>/raw`. If a `QUALITY:` line prints, tell them and ask once for the original: [references/colour.md](references/colour.md).
    If they have a folder per person, read that person's `notes.md` and `library.json` first: [references/people.md](references/people.md).
    Make a project folder beside their files. **Never change or delete their originals.**
-2. **Look at every clip.** `PY S/scripts/reel.py study <clip> --out <project>/look/<name> --fps 1` and read the sheets. Write down what happens and at which second. You can't place b-roll you haven't seen.
+2. **Look at every clip before using any.** `reel.py library <b-roll folder>`, open every page it makes, and write down what each clip really shows. People send mixed folders: some clips won't belong in this video, and leaving them out is part of the job. Follow [references/broll.md](references/broll.md).
 3. **Transcribe.** `reel.py words <voice file> --out words.json`. Every word gets a number. It assumes English, because automatic detection mistakes Nigerian-accented English for Yoruba. For another language add `--lang fr` and so on. If the speech model can't be downloaded, use a caption file (`words captions.srt`) or the script (`words <video> --script "..."`, everything that is said, mistakes included). If any phrase reads oddly, run it again with `--model medium` and compare before captioning it; ask them if it is still unclear.
 4. **Cut.** Read the whole transcript. When something is said twice, keep the last complete take. Also drop false starts, "um", and talk to the camera person:
    `reel.py draft words.json --voice <file> --style "<name or number>" --drop 9-12,40 --out plan.json`
    Pauses are cut for you. The printout gives the script with times **on the final timeline**.
-5. **Read the style's `style.md`**, then fill in `plan.json` following [references/plan.md](references/plan.md): shots, `moments` (big words), titles, cards, sounds, spelling fixes. Start from the style's signature moves; a style with none of its own moves in the edit is not that style.
+5. **Match the b-roll to the words** ([references/broll.md](references/broll.md)): every clip gets a `fits` and a `why`; `reel.py match plan.json` shows each one beside what is being said. No honest reason: stay on the face. The render refuses clips without one.
+   **Read the style's `style.md`**, then fill in `plan.json` following [references/plan.md](references/plan.md): shots, `moments` (big words), titles, cards, sounds, spelling fixes. Start from the style's signature moves; a style with none of its own moves in the edit is not that style.
    Show them the plan first as a short table (time, what's said, what's on screen, sound) and get their OK. Changing a table is quick.
-   **Colour:** `reel.py colour plan.json --auto`, open the before/after pictures, adjust. The picture must never look hazier than the original.
+   **Colour:** `reel.py colour plan.json --auto` corrects each recording, then gives it the look measured from the videos the style was learned from. Open the pictures (as filmed, corrected, with the look) and adjust: [references/colour.md](references/colour.md). They like the colours of a film or another video? `--like still.jpg`. Never hazier than the original, never lighter or stranger skin.
 6. **Look before rendering.** `reel.py preview plan.json --every 1`, then `--at` on every title, card, flash and popup. Open `preview/sheet.jpg` and the full-size stills and check:
-   - does the picture show the thing being named, as it is named?
+   - does the picture show the thing being named, as it is named? Fix every `MATCH:` line, think about every `CHECK:` line
    - is any face, product or word covered or cut off? Is every caption readable? Captions and moments step off a face by themselves; fix every `FACE:` and `HIDDEN:` line it prints.
    - are names spelled right (transcription gets brands wrong: `fix`)?
    - the "never" list in `style.md`
    Fix and preview again.
 7. **Render.** `reel.py render plan.json --out <name>.mp4` (`--draft` for a quick rough one). It draws several pieces at once; if it is stopped, the same command carries on where it was.
-8. **Hand it over** with the length, the style, and anything they should check. You can't hear, so ask them to listen to the sound. Turn their notes into plan changes. If a note is about the style itself ("captions always bigger"), offer to save it into the style.
+8. **Hand it over** with the length, the style, which clips you left out and why, and anything they should check. You can't hear, so ask them to listen to the sound. Turn their notes into plan changes. If a note is about the style itself ("captions always bigger"), offer to save it into the style.
 
 ## Honest limits
 

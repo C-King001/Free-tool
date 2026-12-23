@@ -15,6 +15,7 @@ Someone drops in a video they like, theirs or a stranger's, and wants that edit.
    - **Sound:** you can't hear it. Ask them what sounds they notice, or leave it quiet.
 3. **Font.** Name the closest one on Google Fonts and fetch it into the style: `reel.py font "Montserrat" --weight 800 --style <name>`. It prints the name to use in `style.json`.
 4. **Fill in `style.json`** (options below and in [plan.md](plan.md)). Until then it holds Quiet Tech's type and colours. Then set `for` and delete `unfinished`.
+   **Colour** is measured for you into `look`. Check it on their footage with `colour plan.json --auto`.
 5. **Write `style.md` beside it**, with the same headings as `styles/quiet-tech/style.md`: formats beat by beat, numbers, three signature moves, caption position, sound, never, what the footage needs. Credit the creator; say how many videos you studied and what you guessed.
    Separate habit from accident: what repeats is the style.
 6. **Compare.** Preview it on the person's own footage (or any clip) and put the stills beside the reference stills. Check size, position, weight, colour, pace. Fix until they match, then edit their video as usual.

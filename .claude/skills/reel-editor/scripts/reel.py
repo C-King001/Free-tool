@@ -7,6 +7,11 @@
         (no speech model? words captions.srt, or words <video> --script "text")
   draft <words.json> --voice <file> --style "big idea" --out plan.json     cut the pauses, start a plan
   script <plan.json>                            the edited script, with its times on the final timeline
+  library <folder>                              every b-roll clip and photo as stills, to write down what each one shows
+  match <plan.json>                             each clip beside the words said over it: does it belong?
+  try <plan.json>                               a few seconds of the edit in every style, to pick from
+  usual [style]                                 remember (or show) the style this person picked
+  colour <plan.json> --auto [--like film.jpg]   correct the picture, then match the style's look (or any picture's)
   preview <plan.json> --at 1,3.5,8 | --every 1  contact sheet of the edit (look before rendering)
   render <plan.json> --out final.mp4 [--draft] [--seconds 40]    the finished reel (--seconds: stop in time, run again to carry on)
   study <video|link> --out folder [--from 0 --to 60]    take a reference video apart, or look closely at one moment
@@ -24,7 +29,7 @@ try:
     import cv2, numpy as np
     from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
 except ImportError as e: die(f'{e.name} is not installed. Run setup.py first, then use the Python it prints.')
-sys.path.insert(0, HERE); import sfx as SFX, looks as LOOKS
+sys.path.insert(0, HERE); import sfx as SFX, looks as LOOKS, colour as COLOUR, choose as CHOOSE
 SR = 48000
 
 def ffmpeg():
@@ -166,12 +171,13 @@ def style_of(name):
     fd = os.path.join(D[name], 'fonts')
     if fd not in FONTS: FONTS.insert(0, fd)
     st = load(os.path.join(D[name], 'style.json'))
-    for k, v in load(os.path.join(BUILTIN, 'quiet-tech', 'style.json')).items(): k in ('number', 'also') or st.setdefault(k, v)   # what a style leaves out
+    for k, v in load(os.path.join(BUILTIN, 'quiet-tech', 'style.json')).items(): k in ('number', 'also', 'look') or st.setdefault(k, v)   # what a style leaves out
     if st.get('unfinished'): print(f"NOTE: style '{name}' is still a first draft: {st['unfinished']}")
     return st
 def cmd_styles(o):
     for s, d in sorted(((load(os.path.join(d, 'style.json')), d) for d in style_dirs().values()), key=lambda v: v[0].get('number', 99)):
-        print((f"{s['number']}. {s['name']}" if 'number' in s else os.path.basename(d)) + f" - {s['for']}" + ('' if d.startswith(BUILTIN) else '  [yours]') + ('  [unfinished]' if s.get('unfinished') else ''))
+        print((f"{s['number']}. {s['name']}" if 'number' in s else os.path.basename(d)) + f" - {s['for']}" + ('' if d.startswith(BUILTIN) else '  [yours]') + ('  [unfinished]' if s.get('unfinished') else '') + ('  <- their usual' if os.path.basename(d) == usual() else ''))
+    if not usual(): print('FIRST TIME: nobody has picked a style here yet. Cut their video, then run "try" so they can choose.')
 def clean_name(n):
     n = re.sub(r'[^a-z0-9]+', '-', n.lower()).strip('-')
     return n or die('give the style a name made of letters or numbers')
@@ -191,7 +197,7 @@ def cmd_draft(o):
     base = os.path.dirname(os.path.abspath(o.out)); rel = lambda p: os.path.relpath(os.path.abspath(p), base).replace('\\', '/')
     isvid = not o.voice.lower().endswith(('.wav', '.mp3', '.m4a', '.aac', '.ogg', '.flac'))
     if isvid: warn_quality(o.voice); sf = meta(o.voice)['fps']; fps = min((24, 25, 30), key=lambda v: abs(v - (sf / 2 if sf > 45 else sf)))
-    plan = dict(style=find_style(o.style), voice=rel(o.voice), words=rel(o.words), fps=fps if isvid else st['fps'], segments=seg, fix={}, keep_case=[], captions=True, colour={},
+    plan = dict(style=find_style(o.style), voice=rel(o.voice), words=rel(o.words), fps=fps if isvid else st['fps'], segments=seg, v=2, fix={}, keep_case=[], captions=True, colour={}, measured={},
                 shots=[dict(at=0, src='voice' if isvid else 'PUT-A-CLIP-HERE.mp4')], titles=[], flashes=[], popups=[], sfx=[], music=None)
     if os.path.exists(o.out) and not o.force: die(f'{o.out} exists. Use --force to start it over.')
     json.dump(plan, open(o.out, 'w', encoding='utf8'), ensure_ascii=False, indent=1)
@@ -214,7 +220,7 @@ class Plan:
             for (a, b), o in zip(s.seg, s.off):
                 m = (w['a'] + w['b']) / 2
                 if a <= m < b: s.words.append(dict(a=max(0, w['a'] - a) + o, b=min(w['b'], b) - a + o, w=w['w'])); break
-        s.words.sort(key=lambda w: w['a'])
+        s.words.sort(key=lambda w: w['a']); s.words0 = list(s.words)
         s.shots = sorted(s.p['shots'], key=lambda x: x['at'])
         if not s.shots or s.shots[0]['at'] > .001: die('the first shot must start at 0')
         for i, x in enumerate(s.shots):
@@ -466,6 +472,20 @@ class Renderer:
         k = ('col', json.dumps(c, sort_keys=True))
         if k not in s.cache: s.cache[k] = colour_lut(c)
         return apply_grade(fr, *s.cache[k])
+    def look(s, x, fr):
+        """the style's measured look, fitted to this recording. Older plans keep the simple curves"""
+        g = x.get('grade', s.p.p.get('grade')); M = s.p.p.get('measured', {}).get(x['src']); L = s.p.p.get('look') or s.st.get('look'); old = s.st['grade']['strength'] if g is None else g
+        if s.p.p.get('lut'):
+            if 'cube' not in s.cache:
+                try: s.cache['cube'] = COLOUR.cube(s.p.f(s.p.p['lut']))
+                except (OSError, ValueError) as e: die(f"lut: {e}")
+            g = 1 if g is None else g; return (COLOUR.use(fr, s.cache['cube'], g) if g else fr), 0
+        if M and M.get('screen'): return fr, 0
+        if L and M:
+            g = L.get('k', .6) if g is None else g; k = ('fit', x['src'], g)
+            if k not in s.cache: s.cache[k] = COLOUR.fit(M, L, g, 1 if x['src'] == 'voice' else .5) if g else None
+            return (COLOUR.use(fr, s.cache[k]) if g else fr), old
+        lut = s.cache.setdefault(('lut', old), grade_lut(s.st['grade'], old)); return (apply_grade(fr, lut, 1 - (1 - s.st['grade']['sat']) * old) if lut is not None else fr), old
     def clip(s, x): return s.reader(x)
     def person(s, fr, t):
         """the cut-out of the person, worked out on every second frame"""
@@ -499,9 +519,7 @@ class Renderer:
         elif mv != 'none': die(f"shot at {x['at']}: no move '{mv}' (none, push, pull, punch, punch_out)")
         wd = x.get('frame', s.p.p.get('frame', s.st.get('frame'))); W, H = (round(wd['box'][2] * s.W), round(wd['box'][3] * s.H)) if wd else (s.W, s.H)
         fr = frame_to(s.reader(x).at(T), W, H, z, cx, cy, x.get('fit', 'cover')); fr = s.correct(x, fr)
-        g = x.get('grade', s.p.p.get('grade', s.st['grade']['strength']))
-        key = ('lut', g); lut = s.cache.setdefault(key, grade_lut(s.st['grade'], g))
-        if lut is not None: fr = apply_grade(fr, lut, 1 - (1 - s.st['grade']['sat']) * g)
+        fr, g = s.look(x, fr)
         if x.get('look'): fr = LOOKS.tint(fr, x['look'])
         fr = LOOKS.film(s, fr, s.st['grade'], g)
         if blur: fr = cv2.GaussianBlur(fr, (0, 0), blur * s.u)
@@ -523,8 +541,7 @@ class Renderer:
                 k = min(w / raw.shape[1], h / raw.shape[0]); nw, nh = max(1, round(raw.shape[1] * k)), max(1, round(raw.shape[0] * k)); ox, oy = (w - nw) // 2, (h - nh) // 2; w, h = nw, nh
             else: ox = oy = 0
             cut = lambda z: frame_to(z, w, h, l.get('zoom', 1), l.get('cx', .5), l.get('cy', .5), 'cover'); pic = s.correct(l, cut(raw))
-            g = l.get('grade', 0 if still else s.p.p.get('grade', s.st['grade']['strength'])); lut = grade_lut(s.st['grade'], g)
-            if lut is not None: pic = apply_grade(pic, lut, 1 - (1 - s.st['grade']['sat']) * g)
+            if not still or 'grade' in l: pic = s.look(l, pic)[0]
             m = Image.new('L', (w, h), 0 if l.get('radius') else 255)
             if l.get('radius'): ImageDraw.Draw(m).rounded_rectangle([0, 0, w - 1, h - 1], l['radius'] * s.u, fill=255)
             m = np.asarray(m)
@@ -724,8 +741,15 @@ class Renderer:
         return fr
 
 LOOKS.bind(face=face, clear_of_face=clear_of_face, font=font, text_width=text_width, draw_text=draw_text, rgb=rgb, frame_to=frame_to, over=over, die=die)
+def ready(path, p=None, quiet=False):
+    """plans from now on: every recording has been measured, every clip has a reason to be there"""
+    raw = load(path)
+    if raw.get('v', 1) < 2: return
+    settle(path, raw); bad = CHOOSE.match(Plan(path), Plan(path).words0, show=False)
+    for hard, t in bad: print(('MATCH: ' if hard else 'CHECK: ') + t)
+    return any(h for h, _ in bad)
 def cmd_preview(o):
-    p = Plan(o.plan); R = Renderer(p); out = o.out or os.path.join(p.dir, 'preview'); os.makedirs(out, exist_ok=True)
+    ready(o.plan); p = Plan(o.plan); R = Renderer(p); out = o.out or os.path.join(p.dir, 'preview'); os.makedirs(out, exist_ok=True)
     ts = [float(v) for v in o.at.split(',')] if o.at else list(np.arange(0, p.dur - .02, o.every or max(.5, p.dur / 24)))
     ts = [min(t, p.dur - 1 / p.fps) for t in ts]; tiles = []; tw = 270; th = int(tw * p.H / p.W)
     said = set()
@@ -799,11 +823,12 @@ def room():
     except AttributeError: c = os.cpu_count() or 1
     return max(1, min(6, c, int((min(m) if m else 8e9) / 1.1e9)))
 def cmd_render(o):
+    if not o.piece and ready(o.plan) and not o.draft: die('some clips have no proven place in this video (the MATCH lines above). Fix them or take the clips out, then render.')
     p = Plan(o.plan)
     if o.draft: p.W, p.H, p.u = p.W // 4 * 2, p.H // 4 * 2, p.u * (p.W // 4 * 2) / p.W
     if o.piece:                                            # one worker, one piece
         cv2.setNumThreads(1); a, b = map(int, o.piece.split('-')); R = Renderer(p); tmp = o.out + '.part.mp4'
-        e = subprocess.Popen([FF, *map(str, ['-hide_banner', '-y', '-v', 'error', '-threads', 2, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{p.W}x{p.H}', '-r', p.fps, '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-threads', 2, '-preset', 'veryfast' if o.draft else 'medium', '-crf', 26 if o.draft else 15, '-video_track_timescale', 90000, tmp])], stdin=subprocess.PIPE)
+        e = subprocess.Popen([FF, *map(str, ['-hide_banner', '-y', '-v', 'error', '-threads', 2, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{p.W}x{p.H}', '-r', p.fps, '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-threads', 2, '-preset', 'veryfast' if o.draft or p.W < 1000 else 'medium', '-crf', 26 if o.draft else 15, '-video_track_timescale', 90000, tmp])], stdin=subprocess.PIPE)
         try:
             for i in range(a, b): e.stdin.write(R.frame(i / p.fps).tobytes())
             e.stdin.close()
@@ -826,7 +851,7 @@ def cmd_render(o):
                 live.remove(w)
                 if w[0].returncode: die(w[0].stderr.read().decode(errors='replace').strip()[-600:] or 'a piece of the video failed')
                 done = sum(b - a for k, (a, b) in enumerate(P) if os.path.exists(os.path.join(d, f'{k:04d}.mp4'))); print(f'  {done / n:.0%}', flush=True)
-            if not live and todo: print(f'NOT FINISHED ({done / n:.0%}). Run the same command again to carry on.'); return
+            if not live and todo and o.seconds and time.time() - t0 > o.seconds: print(f'NOT FINISHED ({done / n:.0%}). Run the same command again to carry on.'); return
             time.sleep(.1)
     finally:
         for w in live: w[0].kill()
@@ -884,7 +909,8 @@ def cmd_learn(o):
     st = load(os.path.join(BUILTIN, 'quiet-tech', 'style.json')); fps = min((24, 25, 30), key=lambda v: abs(v - (np.median([r['fps'] for r in R]) if np.median([r['fps'] for r in R]) < 45 else 30)))
     ps = [r['longest_usual_pause'] for r in R if r['longest_usual_pause'] is not None]
     [st.pop(k, None) for k in ('number', 'also')]; st.update(name=o.name, fps=fps, unfinished='pace and pauses are measured, but type, colours and moves are still copied from Quiet Tech. Read the sheets, set them, then delete this line.'); st['for'] = 'fill in: what kind of video this suits'
-    st['cut']['max_pause'] = round(min(.6, max(.12, float(np.median(ps)))), 2) if ps else .32; st['grade']['strength'] = 0
+    st['cut']['max_pause'] = round(min(.6, max(.12, float(np.median(ps)))), 2) if ps else .32; st['grade']['strength'] = 0; [st['grade'].pop(k, None) for k in ('vignette', 'bloom')]; st.pop('look', None); lk = [m for m in (footage_look(r['file'], r['studied'][1]) for r in R) if m]
+    if lk: st['look'] = dict(k=.55, **COLOUR.blend(lk)); st['look'].pop('skin')
     st['measured'] = [{k: r[k] for k in ('cuts_per_minute', 'average_shot', 'words_per_minute', 'longest_usual_pause', 'fps', 'colours')} for r in R]
     os.makedirs(os.path.join(d, 'fonts'), exist_ok=True); json.dump(st, open(os.path.join(d, 'style.json'), 'w', encoding='utf8'), indent=1, ensure_ascii=False)
     print(f'\nStarted style {n}: {d}\nSheets, full-size stills and words: {work}\nNext: references/copy-a-style.md, step 2')
@@ -921,19 +947,50 @@ def cmd_add(o):
         p = os.path.join(d, *rel); os.makedirs(os.path.dirname(p), exist_ok=True); open(p, 'wb').write(z.read(i))
     print(f'Added. Use it with: style {n}')
 
-def cmd_colour(o):
-    """before and after for every recording in the plan, with starting values to judge by eye"""
-    p = Plan(o.plan); out = os.path.join(p.dir, 'colour'); os.makedirs(out, exist_ok=True); D = p.p.setdefault('colour', {}); T = {}
+def is_pic(f): return f.lower().endswith(('.jpg', '.jpeg', '.png', '.webp'))
+def sources(p):
+    """each recording in the plan and the moments of it that are used"""
+    T = {}
     for x in p.shots:
         for y in [x] + x.get('layers', []):
-            if 'src' in y and not y['src'].lower().endswith(('.jpg', '.jpeg', '.png', '.webp')): m = (x['at'] + x['end']) / 2; T.setdefault(y['src'], []).append(p.src_time(m) if y['src'] == 'voice' else y.get('in', 0) + (x['end'] - x['at']) / 2)
-    for n, (src, ts) in enumerate(T.items()):
-        R = Reader(p.f(p.p['voice'] if src == 'voice' else src), None); ts = sorted(ts)[::max(1, len(ts) // 4)][:4]; F = [R.at(t).copy() for t in ts]
-        if o.auto and src not in D: D[src] = suggest_colour(F)
-        lut = colour_lut(D.get(src, {})); rows = []
-        for q in (F, [apply_grade(f, *lut) for f in F]): rows.append(np.hstack([cv2.resize(f, (int(560 * f.shape[1] / f.shape[0]), 560), interpolation=cv2.INTER_AREA) for f in q]))
-        f = os.path.join(out, f'{n + 1:02d}_' + re.sub(r'\W+', '_', os.path.splitext(os.path.basename(src))[0]) + '.jpg'); cv2.imwrite(f, cv2.cvtColor(np.vstack(rows), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 93]); print(f'{src}: {json.dumps(D.get(src, {}))}\n  top = before, bottom = after: {f}')
-    if o.auto: raw = load(o.plan); raw['colour'] = D; json.dump(raw, open(o.plan, 'w', encoding='utf8'), ensure_ascii=False, indent=1); print('written into the plan')
+            if 'src' in y: m = [x['at'] + (x['end'] - x['at']) * k for k in (.2, .7)]; T.setdefault(y['src'], []).extend([p.src_time(q) for q in m] if y['src'] == 'voice' else [y.get('in', 0) + (q - x['at']) * y.get('speed', 1) for q in m])
+    return T
+def stills(p, src, ts, n):
+    f = p.f(p.p['voice'] if src == 'voice' else src)
+    if is_pic(f): return [Still(f).fr]
+    R = Reader(f, None); ts = sorted(ts); F = [R.at(t).copy() for t in ts[::max(1, math.ceil(len(ts) / n))][:n]]; R.c.release(); return F
+def gauge(F, c):
+    """what the corrected picture is like, in numbers"""
+    lut = colour_lut(c); return dict(COLOUR.measure([apply_grade(cv2.resize(f, None, fx=min(1, 640 / max(f.shape[:2])), fy=min(1, 640 / max(f.shape[:2])), interpolation=cv2.INTER_AREA), *lut) for f in F], face) or dict(screen=True), colour=c)
+def settle(path, raw):
+    """measures recordings that are new, or whose correction changed"""
+    p = Plan(path); D = raw.get('colour', {}); M = raw.setdefault('measured', {}); new = 0
+    for src, ts in sources(p).items():
+        if M.get(src, {}).get('colour') != D.get(src, {}): M[src] = gauge(stills(p, src, ts, 8), D.get(src, {})); new = 1
+    if new: json.dump(raw, open(path, 'w', encoding='utf8'), ensure_ascii=False, indent=1)
+def footage_look(f, end):
+    """the look of a reference video, from its talking shots when there are enough of them"""
+    R = Reader(f, None); F = [R.at(t).copy() for t in np.linspace(.5, max(.6, end - .5), 32)]; R.c.release(); F = [f for f in F if not COLOUR.flat(f)]; T = [f for f in F if (lambda q: q and q[2] - q[0] > .12)(face(f))]; return COLOUR.measure(T if len(T) > 5 else F, face)
+def look_of(f):
+    """the look of a picture or video somebody likes, as numbers"""
+    if not os.path.exists(f): die(f'cannot find {f}')
+    if is_pic(f): F = [Still(f).fr]
+    else: d = meta(f)['dur']; R = Reader(f, None); F = [R.at(t).copy() for t in np.linspace(d * .05, d * .95, 24)]
+    return COLOUR.measure(F, face) or die(f'{f}: nothing filmed in colour in there to learn from')
+def cmd_colour(o):
+    """three rows for every recording: as filmed, corrected, with the look. Judge by eye"""
+    raw = load(o.plan); p = Plan(o.plan); out = os.path.join(p.dir, 'colour'); os.makedirs(out, exist_ok=True); D = raw.setdefault('colour', {}); M = raw.setdefault('measured', {}); T = sources(p); F = {k: stills(p, k, ts, 8) for k, ts in T.items()}
+    if o.like: raw['look'] = dict(COLOUR.blend([look_of(f) for f in o.like]), k=.6); print('look taken from ' + ', '.join(map(os.path.basename, o.like)) + ' (numbers only)')
+    for src in T:
+        if o.auto and src not in D and not is_pic(p.f(src)): D[src] = {} if np.mean([COLOUR.flat(f) for f in F[src]]) > .5 else suggest_colour(F[src])
+        M[src] = gauge(F[src], D.get(src, {}))
+    json.dump(raw, open(o.plan, 'w', encoding='utf8'), ensure_ascii=False, indent=1); R = Renderer(Plan(o.plan))
+    for n, src in enumerate(T):
+        x = dict(src=src); f3 = F[src][::max(1, len(F[src]) // 4)][:4]; rows = []
+        for fn in (lambda f: f, lambda f: R.correct(x, f), lambda f: R.look(x, R.correct(x, f))[0]): rows.append(np.hstack([cv2.resize(np.ascontiguousarray(fn(f)), (int(480 * f.shape[1] / f.shape[0]), 480), interpolation=cv2.INTER_AREA) for f in f3]))
+        f = os.path.join(out, f'{n + 1:02d}_' + re.sub(r'\W+', '_', os.path.splitext(os.path.basename(src))[0]) + '.jpg'); cv2.imwrite(f, cv2.cvtColor(np.vstack(rows), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 93])
+        print(f'{src}: {json.dumps(D.get(src, {}))}' + ('  (a screen or graphic: left alone)' if M[src].get('screen') else '') + f'\n  as filmed / corrected / with the look: {f}')
+    print('written into the plan')
 PARTS = ('raw', 'broll', 'photos', 'brand', 'finished')
 def cmd_person(o):
     d = os.path.join(o.folder, re.sub(r'[\\/:*?"<>|]+', '', o.name).strip() or die('give the person a name'))
@@ -941,20 +998,19 @@ def cmd_person(o):
     n = os.path.join(d, 'notes.md')
     if not os.path.exists(n): open(n, 'w', encoding='utf8').write(f'# {o.name}\n\n- Style:\n- Talks about:\n- Names and words to spell right:\n- Colours, fonts, logo (files in brand/):\n- Usual ending / call to action:\n- Never:\n\n## Rules they approved\n\n## Ideas waiting for a yes\n')
     print(d)
-def cmd_library(o):
-    """a list of every clip and photo, with a still each. What it shows is written in by whoever looks"""
-    out = os.path.join(o.folder, 'library.json'); old = {x['file']: x for x in load(out)} if os.path.exists(out) else {}; L = []; tiles = []
-    for f in sorted(glob.glob(os.path.join(o.folder, '**', '*'), recursive=True)):
-        e = f.lower().rsplit('.', 1)[-1]; rel = os.path.relpath(f, o.folder).replace('\\', '/')
-        if e not in ('mp4', 'mov', 'm4v', 'webm', 'jpg', 'jpeg', 'png', 'webp') or rel == 'library.jpg' or rel.split('/')[0] in ('raw', 'finished'): continue
-        try:
-            if e in ('jpg', 'jpeg', 'png', 'webp'): fr = Still(f).fr; x = dict(file=rel, size=[fr.shape[1], fr.shape[0]])
-            else: m = meta(f); R = Reader(f, None); fr = R.at(m['dur'] * .4); R.c.release(); x = dict(file=rel, seconds=round(m['dur'], 1), size=[m['w'], m['h']])
-        except (SystemExit, OSError) as err: print(f'could not read {rel}: {err}'); continue
-        L.append({**x, 'shows': '', 'tags': [], 'used': [], **{k: v for k, v in old.get(rel, {}).items() if k in ('shows', 'tags', 'used', 'best')}}); k = min(210 / fr.shape[1], 300 / fr.shape[0]); t = np.full((330, 216, 3), 255, np.uint8); s = cv2.resize(fr, (max(1, int(fr.shape[1] * k)), max(1, int(fr.shape[0] * k))), interpolation=cv2.INTER_AREA); t[:s.shape[0], :s.shape[1]] = s; cv2.putText(t, f'{len(L)}. {os.path.basename(rel)[:22]}', (2, 320), 0, .42, (0, 0, 0), 1, cv2.LINE_AA); tiles.append(t)
-    if not L: die('no clips or photos in that folder yet')
-    json.dump(L, open(out, 'w', encoding='utf8'), ensure_ascii=False, indent=1); tiles += [np.full((330, 216, 3), 255, np.uint8)] * (-len(tiles) % 8); cv2.imwrite(os.path.join(o.folder, 'library.jpg'), cv2.cvtColor(np.vstack([np.hstack(tiles[i:i + 8]) for i in range(0, len(tiles), 8)]), cv2.COLOR_RGB2BGR))
-    gone = set(old) - {x['file'] for x in L}; print(f"{len(L)} items, {sum(not x['shows'] for x in L)} still need 'shows' and 'tags' -> {out}" + (f'\nno longer there: {", ".join(sorted(gone))}' if gone else ''))
+def cmd_library(o): CHOOSE.look_through(o.folder)
+def cmd_match(o):
+    p = Plan(o.plan); bad = CHOOSE.match(p, p.words0)
+    for hard, t in bad: print(('MATCH: ' if hard else 'CHECK: ') + t)
+    if not bad: print('every clip has its place')
+def cmd_try(o): CHOOSE.try_styles(o)
+YOU = os.path.join(os.path.dirname(MINE), 'you.json')
+def usual():
+    try: return json.load(open(YOU, encoding='utf8')).get('style')
+    except (OSError, ValueError): return None
+def cmd_usual(o):
+    if o.style: n = find_style(o.style); style_of(n); os.makedirs(os.path.dirname(YOU), exist_ok=True); json.dump(dict(style=n), open(YOU, 'w', encoding='utf8'))
+    print(f'usual style: {style_of(usual())["name"]}' if usual() in style_dirs() else 'no usual style yet: let them try the styles on their first video')
 def cmd_get(o):
     """a file from a shared link (Google Drive, Dropbox, a direct link), byte for byte"""
     u = o.link; os.makedirs(o.out, exist_ok=True); m = re.search(r'(?:/d/|[?&]id=)([\w-]{20,})', u)
@@ -982,7 +1038,10 @@ if __name__ == '__main__':
     if hasattr(sys.stdout, 'reconfigure'): sys.stdout.reconfigure(encoding='utf8')
     P = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); S = P.add_subparsers(dest='cmd', required=True)
     S.add_parser('check'); S.add_parser('styles')
-    q = S.add_parser('colour'); q.add_argument('plan'); q.add_argument('--auto', action='store_true')
+    q = S.add_parser('colour'); q.add_argument('plan'); q.add_argument('--auto', action='store_true'); q.add_argument('--like', nargs='+', help='a picture or video whose colours to match')
+    q = S.add_parser('match'); q.add_argument('plan')
+    q = S.add_parser('try'); q.add_argument('plan'); q.add_argument('--out'); q.add_argument('--from', dest='start', type=float, default=0); q.add_argument('--to', dest='end', type=float); q.add_argument('--long', type=float, default=7); q.add_argument('--key', help='the words that matter in it, e.g. money,lost'); q.add_argument('--styles', help='e.g. 1,5,8. Default: all'); q.add_argument('--seconds', type=float, help='stop after about this long; the same command carries on')
+    q = S.add_parser('usual'); q.add_argument('style', nargs='?')
     q = S.add_parser('person'); q.add_argument('name'); q.add_argument('--folder', default='people')
     q = S.add_parser('library'); q.add_argument('folder')
     q = S.add_parser('get'); q.add_argument('link'); q.add_argument('--out', default='.')
@@ -996,4 +1055,4 @@ if __name__ == '__main__':
     q = S.add_parser('font'); q.add_argument('family'); q.add_argument('--weight', type=int, default=700); q.add_argument('--italic', action='store_true'); q.add_argument('--style', required=True)
     q = S.add_parser('share'); q.add_argument('style'); q.add_argument('--out')
     q = S.add_parser('add'); q.add_argument('zip'); q.add_argument('--force', action='store_true')
-    o = P.parse_args(); globals()['cmd_' + o.cmd](o)
+    CHOOSE.H.update(globals()); o = P.parse_args(); globals()['cmd_' + o.cmd](o)

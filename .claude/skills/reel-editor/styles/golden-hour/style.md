@@ -19,7 +19,7 @@
 
 ## The colour
 
-Warm, a little pink-gold, corners darker, bright parts glow softly. **The blacks stay black.** Correct the picture first (`colour --auto`). If it looks foggy, set `grade` to 0.4 or less. It never lightens skin.
+Warm, a little pink-gold, corners darker, bright parts glow softly. **The blacks stay black.** Measured from nine videos: a touch of violet in the darks, pink-warm brights, blacks near black. `colour --auto` does it. If it feels too much, set `grade` to 0.4. It never lightens skin.
 
 ## Three signature moves
 
