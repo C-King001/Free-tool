@@ -112,13 +112,14 @@ def split(ws, n):
         want = len(ws) / k; c = [i for i in range(1, len(ws) - k + 2) if want * .5 <= i <= want * 1.6] or [max(1, round(want))]
         i = max(c, key=lambda i: (ws[i]['a'] - ws[i - 1]['b']) * 3 + (.6 if re.search(r'[.?!,]$', ws[i - 1]['w']) else 0) - abs(i - want) * .12) if len(ws) > 1 else 1; out.append(ws[:i]); ws = ws[i:]
     return [w for w in out + [ws] if w]
+def cap(s): return ' '.join(w[:1].upper() + w[1:] for w in s.split())          # .title() would write I'Ve
 def taste(name, p, W, dur, key):
     """a small plan that makes this style's own moves on whatever is being said"""
     P = split(W, 3); at = [max(0, w[0]['a'] - .03) for w in P] + [dur]; at[0] = 0; V = lambda t, **k: dict(at=round(t, 2), src='voice', **k); m = lambda i, **k: dict(at=round(P[i][0]['a'], 2), to=round(at[i + 1] - .04, 2), **k)
     txt = lambda ws: ' '.join(w for w in (p.spell(q) if 'moment' in p.st else re.sub(r'[^\w\'%$£€-]+', '', q['w']) for q in ws) if w); big = lambda ws: max((re.sub(r"[^\w'-]", '', q['w']) for q in ws), key=lambda w: (w.lower() in key, len(w)))
     def two(ws): t = txt(ws).split(); h = max(1, len(t) // 2); return ' '.join(t[:h]), ' '.join(t[h:])
     if len(P) < 3: return dict(shots=[V(0, move='push')])
-    if name == 'quiet-tech': a, b = two(P[0][:6]); return dict(shots=[V(0, move='push', captions=False), V(at[1], caption_y=.76), V(at[2], move='push', caption_y=.76)], titles=[dict(at=.1, to=round(at[1] - .05, 2), y=.14, **{'in': 'fade'}, lines=[dict(text=a.title(), size=92), dict(text=b.title(), w='light', size=74)] if b else [dict(text=a.title(), size=92)])])
+    if name == 'quiet-tech': a, b = two(P[0][:6]); return dict(shots=[V(0, move='push', captions=False), V(at[1], caption_y=.76), V(at[2], move='push', caption_y=.76)], titles=[dict(at=.1, to=round(at[1] - .05, 2), y=.14, **{'in': 'fade'}, lines=[dict(text=cap(a), size=92), dict(text=cap(b), w='light', size=74)] if b else [dict(text=cap(a), size=92)])])
     if name == 'straight-talk': a, b = two(P[0][:7]); return dict(shots=[V(0), V(at[2], move='push')], titles=[dict(at=.1, to=round(at[2] - .05, 2), y=.13, cursor=True, cps=15, lines=[dict(text=a.lower()), dict(text=b.lower())] if b else [dict(text=a.lower())])])
     if name == 'big-idea': return dict(shots=[V(0, move='push'), dict(at=round(at[1], 2), card='blank', color='#0B4DF5', captions=True), V(at[2], move='punch')])
     if name == 'main-character': return dict(shots=[V(0, move='push'), V(at[1]), V(at[2], enter='zoom')], moments=[m(0, behind=True, look='violet'), m(2, behind=True, look='glow')])
