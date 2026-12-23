@@ -64,7 +64,8 @@ def hdr_cube(kind, path, n=33):
         a, b, c = .17883277, .28466892, .55991073; l = np.where(v <= .5, v * v / 3, (np.exp((v - c) / a) + b) / 12); y = l @ [.2627, .678, .0593]; l = l * np.maximum(y, 1e-6)[:, None] ** .2 * 1000 / 203
     else:
         q = v ** (1 / 78.84375); l = (np.maximum(q - .8359375, 0) / (18.8515625 - 18.6875 * q)) ** (1 / .1593017578125) * 10000 / 203
-    m = l.max(1, keepdims=True); k = .75; t = np.where(m <= k, m, k + (1 - k) * (1 - np.exp(-(m - k) / (1 - k)))); l = l * t / np.maximum(m, 1e-9)
+    P, ex = 1000 / 203, 1.6; h = lambda q: (q * (.15 * q + .05) + .004) / (q * (.15 * q + .5) + .06) - .02 / .3; f = lambda q: h(np.minimum(q, P) * ex) / h(P * ex)      # film curve: bright windows keep detail, skin keeps its depth
+    m = l.max(1, keepdims=True); l = .7 * l * f(m) / np.maximum(m, 1e-9) + .3 * f(l)
     l = np.clip(l @ np.array([[1.6605, -.5876, -.0728], [-.1246, 1.1329, -.0083], [-.0182, -.1006, 1.1187]]).T, 0, 1); o = l ** (1 / 2.2)
     with open(path, 'w') as f: f.write(f'LUT_3D_SIZE {n}\n' + '\n'.join('%.6f %.6f %.6f' % tuple(z) for z in o))
 def sdr(path):
@@ -72,7 +73,7 @@ def sdr(path):
     k = probe(path)['hdr']
     if not k: return path
     import hashlib; st = os.stat(path); d = os.path.join(os.path.expanduser('~'), '.reel-editor', 'cache'); os.makedirs(d, exist_ok=True)
-    out = os.path.join(d, hashlib.sha1(f'{os.path.abspath(path)}{st.st_size}{st.st_mtime_ns}v1'.encode()).hexdigest()[:16] + '.mp4')
+    out = os.path.join(d, hashlib.sha1(f'{os.path.abspath(path)}{st.st_size}{st.st_mtime_ns}v2'.encode()).hexdigest()[:16] + '.mp4')
     if not os.path.exists(out):
         print(f'{os.path.basename(path)} is HDR: converting its colours once', flush=True); hdr_cube(k, os.path.join(d, k + '.cube')); tmp = os.path.basename(out)[:-4] + '.part.mp4'
         run(['-i', os.path.abspath(path), '-an', '-vf', f'scale=in_color_matrix=bt2020:in_range=tv:out_range=pc,format=gbrp10le,lut3d={k}.cube,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-fps_mode', 'passthrough', '-c:v', 'libx264', '-preset', 'fast', '-crf', 10,
