@@ -1,0 +1,1 @@
+All fonts in this skill come from Google Fonts. All are under the SIL Open Font License 1.1 (https://openfontlicense.org), except Homemade Apple, which is under the Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0). Copyright notices are inside each font file.

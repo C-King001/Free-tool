@@ -4,7 +4,7 @@ Paths are relative to the plan. **Every `at` and `to` is in seconds on the final
 
 ```json
 {
- "style": "style-1", "voice": "voice.mp4", "words": "words.json",
+ "style": "big-idea", "voice": "voice.mp4", "words": "words.json",
  "segments": [[0.4, 6.2], [9.1, 14.0]],
  "fix": {"sunoff": "Sonoff"}, "keep_case": ["WhatsApp", "3D"],
  "tail": 0.5, "music": {"src": "music.mp3", "in": 12, "gain": 0},
@@ -46,3 +46,32 @@ Paths are relative to the plan. **Every `at` and `to` is in seconds on the final
 - **titles, extra:** `cursor: true` shows a typing cursor with `in: "type"`; a line's `box: {"color": "#FBF7A0", "pad": 0.2}` puts a strip behind it; `stars: [[x, y, size], ...]` and `star_color` add stars.
 - **override:** change style numbers for this video only: `"override": {"caption": {"size": 52}}`. Card colour per card: `"color": "#..."`.
 - **size:** `[1080, 1920]`; `[1080, 1350]` and `[1080, 1080]` also work.
+
+## Moments: big words with small words
+
+Styles 3 to 8 are built on these. Each style already knows its fonts, sizes, colours and moves; you choose the words.
+
+```json
+"moments": [
+  {"at": 0.0, "to": 2.4, "text": "I became a\n*MANAGER*\nat 24", "y": 0.17},
+  {"at": 9.1, "to": 11, "text": "that is\n*discipline*", "look": "strip"},
+  {"at": 20, "to": 25, "look": "paragraph", "text": "You don't need more time. You need less noise.", "key": ["less", "noise"]}
+]
+```
+
+- `*stars*` mark the big word; a new line is a new row. **Write what is really said:** each word appears when it is spoken. Leave `text` out and rows and key word are chosen for you (or name it in `key`, or in the plan's `emphasis`).
+- `look`: one of the style's own looks (listed in its `style.md`). `behind: true`: the person stands in front. Without `y`, a behind word tucks itself just over the hair and other words keep off the face.
+- Also: `x`, `y`, `align`, `color`, `font`, `size`, `small_size`, `small_color`, `width`, `box`, `glow`, `fill` (a list of colours that move through the letters), `in` (`cut`, `fade`, `rise`, `drop`, `pop`, `wipe`, `flicker`), `out` (`cut`, `fade`, `whip`).
+- Captions pause during a moment. `takes: false` keeps them running.
+- In Big Idea every line is a moment by itself; you only write the special ones.
+
+## Pages, walls and drawings
+
+- `"card": "blank"` with `pattern`: `plain`, `grid` (squared paper), `paper`, `spot` (soft light); `color`, `line`, `cells`. Put `layers`, `marks`, moments on it. `captions: true` keeps captions, with `caption_y`.
+- `{"card": "wall", "clips": ["a.mp4", ...], "cols": 4, "pull_s": 1.2}` starts on one clip and pulls back to all of them. `from`: which clip.
+- **marks:** drawn lines. `{"kind": "underline", "at": 3, "box": [0.3, 0.62, 0.4, 0.03], "color": "#FFE01B"}`. Kinds: `underline arc squiggle circle check cross line arrow` (`line` and `arrow` take `points: [[x, y], ...]`). `draw_s`, `w`, `glow`, `behind`. Stays until its shot ends, unless `to` is set.
+- **popups**, two more: `{"kind": "badge", "number": 1, "text": "AUTO LIGHTING"}` and `{"kind": "pill", "text": "no code"}`.
+- **layers**, more: `rot`, `border` with `border_color` (photo print), `shadow`, `float` (drifts), `behind` (the person passes in front), `enter: "blur"`, `exit: "fade"`.
+- **shots**, more: `enter`: `leak` (warm light), `invert` (negative flash), `soft` (melts out of focus and back). `look`: `"bw"` or a colour to tint it. `caption: {...}` changes the captions for that shot.
+- **Counting numbers:** a title line `{"count": [0, 300], "before": "$", "after": "k", "count_s": 1}`.
+- `grade` in the plan (0 to 1) turns the style's whole look up or down, dark corners and glow included.

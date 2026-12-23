@@ -1,0 +1,182 @@
+{
+ "number": 4,
+ "name": "Main Character",
+ "also": [
+  "depth"
+ ],
+ "for": "personal brands, property tours, recaps and announcements: big words and floating photos stand behind the person, one thin word at a time in front",
+ "fps": 30,
+ "cut": {
+  "max_pause": 0.25,
+  "pad": 0.05
+ },
+ "caption": {
+  "font": "InterTight-400",
+  "size": 66,
+  "color": "#FFFFFF",
+  "tracking": -0.045,
+  "y": 0.49,
+  "max_words": 2,
+  "max_chars": 14,
+  "case": "keep",
+  "punctuation": true,
+  "hold": 0.4,
+  "shadow": {
+   "y": 0.02,
+   "blur": 0.2,
+   "opacity": 0.85
+  }
+ },
+ "moment": {
+  "every": false,
+  "punctuation": true,
+  "y": 0.31,
+  "align": "stagger",
+  "stagger": [
+   0.3,
+   0.95
+  ],
+  "small_chars": 16,
+  "out": "fade",
+  "in_s": 0.24,
+  "in": "drop",
+  "key_in": "drop",
+  "small": {
+   "font": "InterTight-300",
+   "size": 100,
+   "color": "#FFFFFF",
+   "tracking": -0.05,
+   "shadow": {
+    "y": 0.03,
+    "blur": 0.12,
+    "opacity": 0.4
+   }
+  },
+  "key": {
+   "font": "Arimo-700",
+   "size": 168,
+   "color": "#FFFFFF",
+   "tracking": -0.06,
+   "fill": [
+    "#1E2226",
+    "#2F7486",
+    "#8FB7C4",
+    "#2B2D33",
+    "#B79AD9"
+   ],
+   "shadow": {
+    "y": 0.03,
+    "blur": 0.12,
+    "opacity": 0.3
+   }
+  },
+  "looks": {
+   "violet": {
+    "fill": [
+     "#B06BD6",
+     "#7B3FA0",
+     "#D9A5EE"
+    ]
+   },
+   "plain": {
+    "fill": null
+   },
+   "glow": {
+    "fill": null,
+    "color": "#FFD21E",
+    "glow": {
+     "color": "#FFB800",
+     "blur": 0.32,
+     "opacity": 0.9
+    }
+   },
+   "lime": {
+    "fill": null,
+    "color": "#E3FF1F"
+   },
+   "cozy": {
+    "small": {
+     "font": "Arimo-700",
+     "size": 74
+    },
+    "key": {
+     "font": "DMSerifDisplay-400i",
+     "size": 250,
+     "color": "#1E4D40",
+     "fill": null,
+     "tracking": -0.035,
+     "leading": 0.62
+    }
+   },
+   "stack": {
+    "small": {
+     "font": "Arimo-700",
+     "size": 74
+    },
+    "key": {
+     "font": "Arimo-700",
+     "size": 215,
+     "fill": null,
+     "leading": 0.74
+    }
+   }
+  }
+ },
+ "title": {
+  "y": 0.3,
+  "in": "fade",
+  "fade_s": 0.25,
+  "opacity": 1,
+  "flicker": [
+   0.25,
+   0,
+   0.7,
+   0.45,
+   1
+  ],
+  "big": {
+   "font": "Arimo-700",
+   "size": 170,
+   "color": "#FFFFFF",
+   "tracking": -0.06,
+   "leading": 0.92
+  },
+  "small": {
+   "font": "InterTight-300",
+   "size": 100,
+   "color": "#FFFFFF",
+   "tracking": -0.05,
+   "leading": 0.92
+  }
+ },
+ "mark_color": "#FFD21E",
+ "move": {
+  "push": 0.05,
+  "punch": 0.3,
+  "punch_s": 0.35
+ },
+ "grade": {
+  "strength": 0,
+  "sat": 1,
+  "r": [
+   0,
+   1,
+   1
+  ],
+  "g": [
+   0,
+   1,
+   1
+  ],
+  "b": [
+   0,
+   1,
+   1
+  ]
+ },
+ "mix": {
+  "sfx_db": -6,
+  "music_db": -17,
+  "lufs": -14
+ }
+}

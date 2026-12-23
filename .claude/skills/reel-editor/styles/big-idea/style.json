@@ -1,0 +1,207 @@
+{
+ "number": 3,
+ "name": "Big Idea",
+ "also": [
+  "kinetic"
+ ],
+ "for": "experts, podcasts, teaching and advice: words build as they are said, small words round one huge one, with full-colour pages for the big idea",
+ "fps": 30,
+ "cut": {
+  "max_pause": 0.3,
+  "pad": 0.06
+ },
+ "caption": {
+  "font": "Arimo-700",
+  "size": 50,
+  "color": "#FFFFFF",
+  "dark": "#0A0A0A",
+  "tracking": -0.05,
+  "y": 0.6,
+  "max_words": 3,
+  "max_chars": 20,
+  "case": "keep",
+  "punctuation": true,
+  "hold": 0.5
+ },
+ "moment": {
+  "every": true,
+  "punctuation": true,
+  "y": 0.6,
+  "align": "stagger",
+  "stagger": [
+   0.12,
+   0.85
+  ],
+  "max_words": 6,
+  "small_chars": 17,
+  "hold": 0.6,
+  "out": "cut",
+  "in_s": 0.13,
+  "key_in": "fade",
+  "small": {
+   "font": "Arimo-700",
+   "size": 56,
+   "color": "#FFFFFF",
+   "tracking": -0.055,
+   "shadow": {
+    "y": 0.03,
+    "blur": 0.12,
+    "opacity": 0.3
+   }
+  },
+  "key": {
+   "font": "Arimo-700",
+   "size": 132,
+   "color": "#FFFFFF",
+   "tracking": -0.06,
+   "shadow": {
+    "y": 0.03,
+    "blur": 0.12,
+    "opacity": 0.3
+   }
+  },
+  "on_light": {
+   "small": {
+    "color": "#0A0A0A",
+    "shadow": null
+   },
+   "key": {
+    "color": "#0B4DF5",
+    "shadow": null
+   }
+  },
+  "looks": {
+   "serif": {
+    "font": "LibreCaslonCondensed-600",
+    "size": 170,
+    "tracking": -0.05
+   },
+   "italic": {
+    "font": "LibreCaslonCondensed-600i",
+    "size": 150,
+    "tracking": -0.045
+   },
+   "strip": {
+    "font": "Arimo-700",
+    "size": 112,
+    "shadow": null,
+    "box": {
+     "color": "#0B4DF5",
+     "pad": 0.1,
+     "delay": 0.08
+    }
+   },
+   "sheen": {
+    "font": "Arimo-700",
+    "size": 124,
+    "fill": [
+     "#FFFFFF",
+     "#8FA6C4",
+     "#FFFFFF",
+     "#3E5F93"
+    ]
+   }
+  },
+  "paragraph": {
+   "size": 64,
+   "key_color": "#0B4DF5"
+  }
+ },
+ "title": {
+  "y": 0.3,
+  "in": "fade",
+  "fade_s": 0.25,
+  "opacity": 1,
+  "flicker": [
+   0.25,
+   0,
+   0.7,
+   0.45,
+   1
+  ],
+  "big": {
+   "font": "LibreCaslonCondensed-600",
+   "size": 190,
+   "color": "#C9CCD1",
+   "tracking": -0.04,
+   "leading": 0.92
+  },
+  "small": {
+   "font": "Arimo-700",
+   "size": 56,
+   "color": "#FFFFFF",
+   "tracking": -0.05,
+   "leading": 0.92
+  }
+ },
+ "mark_color": "#0B4DF5",
+ "card": {
+  "number": {
+   "color": "#0B4DF5",
+   "text_delay": 0.25,
+   "number": {
+    "font": "LibreCaslonCondensed-600",
+    "size": 330,
+    "color": "#FFFFFF",
+    "tracking": -0.05,
+    "leading": 0.92,
+    "y": 0.36
+   },
+   "text": {
+    "font": "Arimo-700",
+    "size": 96,
+    "color": "#FFFFFF",
+    "tracking": -0.05,
+    "leading": 0.92,
+    "y": 0.52
+   }
+  },
+  "cta": {
+   "color": "#0B4DF5",
+   "y": 0.47,
+   "small": {
+    "font": "Arimo-700",
+    "size": 54,
+    "color": "#FFFFFF",
+    "tracking": -0.05,
+    "leading": 0.92
+   },
+   "big": {
+    "font": "LibreCaslonCondensed-600",
+    "size": 168,
+    "color": "#FFFFFF",
+    "tracking": -0.045,
+    "leading": 0.92
+   }
+  }
+ },
+ "move": {
+  "push": 0.06,
+  "punch": 0.18,
+  "punch_s": 0.35
+ },
+ "grade": {
+  "strength": 0,
+  "sat": 1,
+  "r": [
+   0,
+   1,
+   1
+  ],
+  "g": [
+   0,
+   1,
+   1
+  ],
+  "b": [
+   0,
+   1,
+   1
+  ]
+ },
+ "mix": {
+  "sfx_db": -8,
+  "music_db": -19,
+  "lufs": -14
+ }
+}

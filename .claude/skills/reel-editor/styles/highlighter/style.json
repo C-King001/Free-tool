@@ -1,0 +1,155 @@
+{
+ "number": 6,
+ "name": "Highlighter",
+ "also": [
+  "yellow marker"
+ ],
+ "for": "career tips, storytimes and lessons to camera: friendly round letters, the key words in marker yellow, underlines and little doodles",
+ "fps": 30,
+ "cut": {
+  "max_pause": 0.28,
+  "pad": 0.06
+ },
+ "caption": {
+  "font": "Outfit-700",
+  "size": 54,
+  "color": "#FFFFFF",
+  "tracking": -0.01,
+  "y": 0.68,
+  "max_words": 4,
+  "max_chars": 19,
+  "case": "keep",
+  "punctuation": true,
+  "hold": 0.5,
+  "shadow": {
+   "y": 0.03,
+   "blur": 0.12,
+   "opacity": 0.4
+  },
+  "emphasis_color": "#FFE01B",
+  "in": "fade"
+ },
+ "moment": {
+  "every": false,
+  "punctuation": true,
+  "y": 0.17,
+  "align": "stagger",
+  "stagger": [
+   0,
+   1
+  ],
+  "small_chars": 15,
+  "out": "cut",
+  "in_s": 0.2,
+  "in": "fade",
+  "key_in": "drop",
+  "small": {
+   "font": "Outfit-700",
+   "size": 66,
+   "color": "#FFFFFF",
+   "tracking": -0.015,
+   "shadow": {
+    "y": 0.03,
+    "blur": 0.12,
+    "opacity": 0.35
+   }
+  },
+  "key": {
+   "font": "LeagueSpartan-800",
+   "size": 140,
+   "color": "#FFE01B",
+   "tracking": -0.04,
+   "shadow": {
+    "y": 0.03,
+    "blur": 0.12,
+    "opacity": 0.35
+   }
+  },
+  "looks": {
+   "serif": {
+    "font": "InstrumentSerif-400",
+    "size": 150,
+    "tracking": -0.02
+   },
+   "strip": {
+    "font": "Outfit-700",
+    "size": 62,
+    "color": "#0A0A0A",
+    "shadow": null,
+    "box": {
+     "color": "#FFFFFF",
+     "pad": 0.22,
+     "h": 1.25,
+     "up": 0.98,
+     "radius": 0.14,
+     "delay": 0
+    }
+   },
+   "white": {
+    "color": "#FFFFFF"
+   }
+  },
+  "paragraph": {
+   "size": 66,
+   "key_color": "#FFE01B"
+  }
+ },
+ "title": {
+  "y": 0.3,
+  "in": "type",
+  "fade_s": 0.25,
+  "opacity": 1,
+  "flicker": [
+   0.25,
+   0,
+   0.7,
+   0.45,
+   1
+  ],
+  "big": {
+   "font": "LeagueSpartan-800",
+   "size": 140,
+   "color": "#FFE01B",
+   "tracking": -0.04,
+   "leading": 0.92
+  },
+  "small": {
+   "font": "Outfit-700",
+   "size": 66,
+   "color": "#FFFFFF",
+   "tracking": -0.015,
+   "leading": 0.92
+  }
+ },
+ "mark_color": "#FFE01B",
+ "badge_font": "Outfit-700",
+ "move": {
+  "push": 0.05,
+  "punch": 0.22,
+  "punch_s": 0.3
+ },
+ "grade": {
+  "strength": 0,
+  "sat": 1,
+  "r": [
+   0,
+   1,
+   1
+  ],
+  "g": [
+   0,
+   1,
+   1
+  ],
+  "b": [
+   0,
+   1,
+   1
+  ]
+ },
+ "mix": {
+  "sfx_db": -6,
+  "music_db": -18,
+  "lufs": -14
+ }
+}

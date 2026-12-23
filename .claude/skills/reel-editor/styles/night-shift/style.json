@@ -1,0 +1,153 @@
+{
+ "number": 7,
+ "name": "Night Shift",
+ "also": [
+  "cinematic"
+ ],
+ "for": "gear, software, filming and creator tutorials: moody cinematic clips, one word in the middle, screens floating on squared paper",
+ "fps": 24,
+ "cut": {
+  "max_pause": 0.2,
+  "pad": 0.05
+ },
+ "caption": {
+  "font": "Arimo-700",
+  "size": 60,
+  "color": "#FFFFFF",
+  "tracking": -0.07,
+  "y": 0.6,
+  "max_words": 1,
+  "max_chars": 18,
+  "case": "keep",
+  "hold": 0.35,
+  "shadow": {
+   "y": 0.03,
+   "blur": 0.12,
+   "opacity": 0.4
+  }
+ },
+ "moment": {
+  "every": false,
+  "y": 0.44,
+  "align": "stagger",
+  "stagger": [
+   0.4,
+   0.9
+  ],
+  "small_chars": 14,
+  "out": "cut",
+  "in_s": 0.15,
+  "in": "fade",
+  "key_in": "fade",
+  "small": {
+   "font": "Arimo-700",
+   "size": 64,
+   "color": "#FFFFFF",
+   "tracking": -0.06,
+   "shadow": {
+    "y": 0.03,
+    "blur": 0.12,
+    "opacity": 0.35
+   }
+  },
+  "key": {
+   "font": "Arimo-700",
+   "size": 118,
+   "color": "#FFFFFF",
+   "tracking": -0.065,
+   "shadow": {
+    "y": 0.03,
+    "blur": 0.12,
+    "opacity": 0.35
+   }
+  },
+  "on_light": {
+   "small": {
+    "color": "#2A2A2A",
+    "shadow": null
+   },
+   "key": {
+    "color": "#9A4A17",
+    "shadow": null
+   }
+  },
+  "looks": {
+   "amber": {
+    "color": "#F2A41C"
+   },
+   "loud": {
+    "size": 230,
+    "case": "upper",
+    "tracking": -0.07
+   },
+   "strip": {
+    "size": 92,
+    "shadow": null,
+    "box": {
+     "color": "#9A4A17",
+     "pad": 0.14,
+     "radius": 0.08
+    }
+   }
+  }
+ },
+ "title": {
+  "y": 0.3,
+  "in": "fade",
+  "fade_s": 0.25,
+  "opacity": 1,
+  "flicker": [
+   0.25,
+   0,
+   0.7,
+   0.45,
+   1
+  ],
+  "big": {
+   "font": "Arimo-700",
+   "size": 190,
+   "color": "#FFFFFF",
+   "tracking": -0.07,
+   "leading": 0.92
+  },
+  "small": {
+   "font": "Arimo-700",
+   "size": 64,
+   "color": "#FFFFFF",
+   "tracking": -0.06,
+   "leading": 0.92
+  }
+ },
+ "mark_color": "#FFFFFF",
+ "badge_font": "Arimo-700",
+ "move": {
+  "push": 0.06,
+  "punch": 0.2,
+  "punch_s": 0.35
+ },
+ "grade": {
+  "strength": 0.7,
+  "sat": 1.02,
+  "r": [
+   0,
+   0.99,
+   1.08
+  ],
+  "g": [
+   0,
+   0.985,
+   1.1
+  ],
+  "b": [
+   0.0,
+   0.97,
+   1.06
+  ],
+  "vignette": 0.42
+ },
+ "mix": {
+  "sfx_db": -5,
+  "music_db": -17,
+  "lufs": -14
+ }
+}

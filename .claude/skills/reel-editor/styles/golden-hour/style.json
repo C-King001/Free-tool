@@ -1,0 +1,174 @@
+{
+ "number": 5,
+ "name": "Golden Hour",
+ "also": [
+  "soft film"
+ ],
+ "for": "founder stories, honest talks and reflections: warm soft film colour, glowing serif words, light spilling over the cuts",
+ "fps": 30,
+ "cut": {
+  "max_pause": 0.35,
+  "pad": 0.07
+ },
+ "caption": {
+  "font": "DMSerifText-400",
+  "size": 64,
+  "color": "#FFFFFF",
+  "tracking": -0.005,
+  "y": 0.7,
+  "max_words": 3,
+  "max_chars": 16,
+  "case": "lower",
+  "punctuation": false,
+  "hold": 0.5,
+  "shadow": {
+   "color": "#1A0D06",
+   "y": 0.02,
+   "blur": 0.2,
+   "opacity": 0.75
+  }
+ },
+ "moment": {
+  "every": false,
+  "case": "lower",
+  "punctuation": false,
+  "y": 0.62,
+  "align": "stagger",
+  "stagger": [
+   0,
+   0.9
+  ],
+  "small_chars": 14,
+  "out": "cut",
+  "in_s": 0.1,
+  "in": "cut",
+  "key_in": "flicker",
+  "flicker": [
+   "InstrumentSerif-400",
+   "LibreCaslonCondensed-600i",
+   "LeagueSpartan-800"
+  ],
+  "small": {
+   "font": "DMSerifText-400",
+   "size": 86,
+   "color": "#FFFFFF",
+   "tracking": -0.01,
+   "glow": {
+    "color": "#FFFFFF",
+    "blur": 0.3,
+    "opacity": 0.55
+   }
+  },
+  "key": {
+   "font": "DMSerifText-400",
+   "size": 158,
+   "color": "#FFFFFF",
+   "tracking": -0.02,
+   "glow": {
+    "color": "#FFFFFF",
+    "blur": 0.3,
+    "opacity": 0.75
+   }
+  },
+  "looks": {
+   "yellow": {
+    "font": "LibreCaslonCondensed-600i",
+    "size": 140,
+    "color": "#FFD84A"
+   },
+   "clean": {
+    "small": {
+     "font": "Figtree-600",
+     "size": 66,
+     "glow": null,
+     "shadow": {
+      "y": 0.03,
+      "blur": 0.12,
+      "opacity": 0.35
+     }
+    },
+    "key": {
+     "font": "Figtree-600",
+     "size": 120,
+     "glow": null,
+     "shadow": {
+      "y": 0.03,
+      "blur": 0.12,
+      "opacity": 0.35
+     }
+    }
+   }
+  },
+  "paragraph": {
+   "font": "Figtree-600",
+   "size": 74,
+   "key_color": "#FFC83D",
+   "tracking": -0.01,
+   "glow": null,
+   "shadow": {
+    "y": 0.03,
+    "blur": 0.12,
+    "opacity": 0.35
+   }
+  }
+ },
+ "title": {
+  "y": 0.3,
+  "in": "fade",
+  "fade_s": 0.25,
+  "opacity": 1,
+  "flicker": [
+   0.25,
+   0,
+   0.7,
+   0.45,
+   1
+  ],
+  "big": {
+   "font": "DMSerifText-400",
+   "size": 170,
+   "color": "#FFFFFF",
+   "tracking": -0.02,
+   "leading": 0.92
+  },
+  "small": {
+   "font": "DMSerifText-400",
+   "size": 84,
+   "color": "#FFFFFF",
+   "tracking": -0.01,
+   "leading": 0.92
+  }
+ },
+ "mark_color": "#FFD84A",
+ "move": {
+  "push": 0.07,
+  "punch": 0.16,
+  "punch_s": 0.5
+ },
+ "grade": {
+  "strength": 0.8,
+  "sat": 0.96,
+  "r": [
+   0,
+   1,
+   0.95
+  ],
+  "g": [
+   0,
+   0.97,
+   1.02
+  ],
+  "b": [
+   0,
+   0.9,
+   1.04
+  ],
+  "vignette": 0.3,
+  "bloom": 0.14
+ },
+ "mix": {
+  "sfx_db": -8,
+  "music_db": -17,
+  "lufs": -14
+ }
+}

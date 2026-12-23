@@ -1,5 +1,9 @@
 {
- "name": "Virtue: one word at a time",
+ "number": 2,
+ "name": "Straight Talk",
+ "also": [
+  "virtue"
+ ],
  "for": "talking to camera with one-word captions, and day-in-the-life vlogs or explainers: a voiceover over fast phone clips",
  "fps": 30,
  "cut": {

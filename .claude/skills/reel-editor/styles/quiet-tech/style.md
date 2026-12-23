@@ -1,4 +1,4 @@
-# Style 1: Clean Aesthetic Tech
+# Style 1: Quiet Tech
 
 **Studied from:** nine reels by Olamide (@themediaanswer), 36 to 107 s: two home-tech round-ups, a single-product review, an unboxing, a sound-effects list, a text-animation lesson, an editing tutorial and two AI-tool tutorials.
 **In one sentence:** let beautiful, calm footage do the work, whisper the captions, and make only one thing big at a time.

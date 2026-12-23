@@ -12,3 +12,5 @@ Not included here, and not needed for the styles. Suggest one only when the engi
 | Glass panels, split cards, journal, handwriting looks | valerie-aims-guides.vercel.app (6 bonus skills) | No licence found: same rule. Instructions partly in Russian |
 
 Checked December 2026.
+
+Not built in, and better made in an editor and dropped in as a clip: swapped backgrounds, one person cloned across a shot, words bent along a curve, moving sound waves.

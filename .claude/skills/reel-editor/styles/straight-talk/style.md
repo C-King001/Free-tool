@@ -1,6 +1,6 @@
-# Virtue: one word at a time
+# Style 2: Straight Talk
 
-Learned from seven TikToks by @itsvirtuee, a civil engineer in London and a member of the team that made this skill. Calm, honest, a bit funny. The words do the work; the edit stays out of the way.
+Learned from seven TikToks by @itsvirtuee, a member of the team that made this skill. Calm, honest, a bit funny. The words do the work; the edit stays out of the way.
 
 ## Two formats
 

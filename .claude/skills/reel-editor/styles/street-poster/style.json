@@ -1,0 +1,162 @@
+{
+ "number": 8,
+ "name": "Street Poster",
+ "also": [
+  "poster"
+ ],
+ "for": "how-tos with people in them, photo and lifestyle tips, mini series: giant yellow poster words behind the head, film-style subtitles, handwritten notes",
+ "fps": 24,
+ "cut": {
+  "max_pause": 0.35,
+  "pad": 0.07
+ },
+ "caption": {
+  "font": "CrimsonPro-600",
+  "size": 50,
+  "color": "#F6D743",
+  "tracking": 0,
+  "y": 0.775,
+  "max_words": 8,
+  "max_chars": 34,
+  "case": "keep",
+  "punctuation": true,
+  "hold": 0.6,
+  "shadow": {
+   "y": 0.03,
+   "blur": 0.14,
+   "opacity": 0.9
+  }
+ },
+ "moment": {
+  "every": false,
+  "y": 0.17,
+  "align": "center",
+  "small_chars": 16,
+  "out": "cut",
+  "in_s": 0.12,
+  "in": "fade",
+  "key_in": "pop",
+  "small": {
+   "font": "HomemadeApple-400",
+   "size": 58,
+   "color": "#FFFFFF",
+   "tracking": 0,
+   "shadow": {
+    "y": 0.03,
+    "blur": 0.12,
+    "opacity": 0.3
+   },
+   "leading": 1.35
+  },
+  "key": {
+   "font": "Anton-400",
+   "size": 330,
+   "color": "#FFDD00",
+   "tracking": -0.01,
+   "case": "upper",
+   "leading": 0.93
+  },
+  "looks": {
+   "white": {
+    "color": "#FFFFFF"
+   }
+  }
+ },
+ "title": {
+  "y": 0.3,
+  "in": "fade",
+  "fade_s": 0.25,
+  "opacity": 1,
+  "flicker": [
+   0.25,
+   0,
+   0.7,
+   0.45,
+   1
+  ],
+  "big": {
+   "font": "Anton-400",
+   "size": 330,
+   "color": "#FFDD00",
+   "tracking": -0.01,
+   "leading": 1.0
+  },
+  "small": {
+   "font": "HomemadeApple-400",
+   "size": 58,
+   "color": "#FFFFFF",
+   "tracking": 0,
+   "leading": 1.6
+  }
+ },
+ "mark_color": "#FFDD00",
+ "card": {
+  "number": {
+   "color": "#141613",
+   "text_delay": 0.35,
+   "number": {
+    "font": "Anton-400",
+    "size": 760,
+    "color": "#FFDD00",
+    "tracking": 0,
+    "leading": 0.92,
+    "y": 0.45
+   },
+   "text": {
+    "font": "HomemadeApple-400",
+    "size": 66,
+    "color": "#FFFFFF",
+    "tracking": 0,
+    "leading": 0.92,
+    "y": 0.7
+   }
+  },
+  "cta": {
+   "color": "#EDEBDC",
+   "y": 0.47,
+   "small": {
+    "font": "HomemadeApple-400",
+    "size": 56,
+    "color": "#E0A613",
+    "tracking": 0,
+    "leading": 1.7
+   },
+   "big": {
+    "font": "Anton-400",
+    "size": 210,
+    "color": "#E0A613",
+    "tracking": 0,
+    "leading": 0.92
+   }
+  }
+ },
+ "move": {
+  "push": 0.05,
+  "punch": 0.25,
+  "punch_s": 0.3
+ },
+ "grade": {
+  "strength": 0,
+  "sat": 1,
+  "r": [
+   0,
+   1,
+   1
+  ],
+  "g": [
+   0,
+   1,
+   1
+  ],
+  "b": [
+   0,
+   1,
+   1
+  ]
+ },
+ "mix": {
+  "sfx_db": -5,
+  "music_db": -17,
+  "lufs": -14
+ }
+}

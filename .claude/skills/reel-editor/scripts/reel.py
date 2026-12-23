@@ -4,17 +4,19 @@
   check                                         is everything installed?
   styles                                        list the styles
   words <video|audio> --out words.json          write down what is said, with a time for every word
-  draft <words.json> --voice <file> --style style-1 --out plan.json     cut the pauses, start a plan
+        (no speech model? words captions.srt, or words <video> --script "text")
+  draft <words.json> --voice <file> --style "big idea" --out plan.json     cut the pauses, start a plan
   script <plan.json>                            the edited script, with its times on the final timeline
   preview <plan.json> --at 1,3.5,8 | --every 1  contact sheet of the edit (look before rendering)
-  render <plan.json> --out final.mp4 [--draft]  the finished reel
+  render <plan.json> --out final.mp4 [--draft] [--seconds 40]    the finished reel (--seconds: stop in time, run again to carry on)
   study <video|link> --out folder [--from 0 --to 60]    take a reference video apart, or look closely at one moment
   learn <video|link> [more] --name my-style     study videos and start a personal style from them
   font "Montserrat" --weight 800 --style my-style       get a free Google font for a style
   share <style> --out style.zip | add style.zip         hand a personal style to someone else, or install theirs
 Personal styles live in ~/.reel-editor/styles, so updating the skill never deletes them.
 """
-import argparse, glob, json, math, os, re, shutil, subprocess, sys, urllib.parse, urllib.request, wave, zipfile
+import argparse, glob, hashlib, json, math, os, re, shutil, subprocess, sys, time, urllib.parse, urllib.request, wave, zipfile
+os.environ.setdefault('OPENCV_LOG_LEVEL', 'ERROR')
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 BUILTIN = os.path.join(ROOT, 'styles'); MINE = os.path.join(os.path.expanduser('~'), '.reel-editor', 'styles'); FONTS = [os.path.join(ROOT, 'assets', 'fonts')]
 def die(m): sys.exit('STOP: ' + m)
@@ -22,7 +24,7 @@ try:
     import cv2, numpy as np
     from PIL import Image, ImageDraw, ImageFont, ImageFilter
 except ImportError as e: die(f'{e.name} is not installed. Run setup.py first, then use the Python it prints.')
-sys.path.insert(0, HERE); import sfx as SFX
+sys.path.insert(0, HERE); import sfx as SFX, looks as LOOKS
 SR = 48000
 
 def ffmpeg():
@@ -82,11 +84,12 @@ def ease(x): x = min(1, max(0, x)); return 1 - (1 - x) ** 3
 
 # ---------- words
 def hear(file, model='small', lang='en'):
-    from faster_whisper import WhisperModel
+    try: from faster_whisper import WhisperModel
+    except ImportError: die('no speech to text here. ' + NO_MODEL)
     a = audio(file, 16000); o = argparse.Namespace(model=model, lang=lang)
     if not len(a) or np.abs(a).max() < 1e-4: return [], lang
     try: m = WhisperModel(o.model, compute_type='int8')
-    except Exception as e: die(f'the speech model could not download ({type(e).__name__}). It needs internet the first time.')
+    except Exception as e: die(f'the speech model could not download ({type(e).__name__}). It needs internet the first time. ' + NO_MODEL)
     n = 1600; r = np.sqrt((a[:len(a) // n * n].reshape(-1, n) ** 2).mean(1)); a = np.clip(a * min(20, .1 / (np.percentile(r, 90) + 1e-5)), -1, 1)   # quiet phone audio
     if o.lang == 'auto':                                       # judge the language on the loud part, not on a silent start
         loud = np.repeat(r > np.percentile(r, 90) * .15, n); lang, pr, _ = m.detect_language(a[:len(loud)][loud])
@@ -94,8 +97,50 @@ def hear(file, model='small', lang='en'):
     segs, info = m.transcribe(a, word_timestamps=True, language=o.lang, condition_on_previous_text=False)
     W = [dict(a=round(w.start, 3), b=round(w.end, 3), w=w.word.strip()) for s in segs for w in s.words]
     return W, info.language
+NO_MODEL = 'Two other ways: words captions.srt (CapCut, TikTok and YouTube can export one), or words <video> --script "everything that is said, mistakes included" (pip install pocketsphinx makes this exact)'
+def spread(text, spans):
+    """words over the stretches where someone speaks, longer words get longer"""
+    ws = text.split(); n = [len(w) + 2 + (4 if w[-1] in '.?!' else 2 if w[-1] in ',;:' else 0) for w in ws]; T = sum(b - a for a, b in spans); out = []; c = 0
+    def at(q):
+        for a, b in spans:
+            if q <= b - a: return a + q
+            q -= b - a
+        return spans[-1][1]
+    for w, k in zip(ws, n): out.append(dict(a=round(at(c / sum(n) * T + 1e-4), 3), b=round(at((c + k * .85) / sum(n) * T), 3), w=w)); c += k
+    return out
+def from_captions(path):
+    W = []; sec = lambda t: sum(float(v) * 60 ** i for i, v in enumerate(reversed(t.replace(',', '.').split(':'))))
+    for b in re.split(r'\n\s*\n', open(path, encoding='utf-8-sig', errors='replace').read().replace('\r', '')):
+        m = re.search(r'([\d:.,]+)\s*-->\s*([\d:.,]+)[^\n]*\n(.+)', b, re.S)
+        if m and m.group(3).strip(): W += spread(re.sub(r'<[^>]+>', '', m.group(3)), [(sec(m.group(1)), sec(m.group(2)))])
+    return W
+def from_script(path, text):
+    """times for words we already know, found in the sound by PocketSphinx (small, English only), or estimated from the pauses"""
+    text = open(text, encoding='utf8').read() if os.path.isfile(text) else text; ws = text.split(); a = audio(path, 16000)
+    try: from pocketsphinx import Decoder
+    except ImportError: Decoder = None
+    if Decoder:
+        d = Decoder(lm=None, samprate=16000, loglevel='FATAL', beam=1e-80, pbeam=1e-80, wbeam=1e-60); say = [[v for v in re.findall(r"[a-z']+", w.lower().replace('\u2019', "'")) if d.lookup_word(v) is not None] for w in ws]; pcm = (np.clip(a / max(1e-4, np.abs(a).max()) * .9, -1, 1) * 32767).astype(np.int16)
+        try: d.set_align_text(' '.join(v for x in say for v in x)); d.start_utt(); d.process_raw(pcm.tobytes(), full_utt=True); d.end_utt(); S = [(q.start_frame / 100, (q.end_frame + 1) / 100) for q in d.seg() if q.word[0] not in '<[+(']
+        except (RuntimeError, TypeError): S = []
+        if S and len(S) == sum(map(len, say)):
+            out = []; k = 0
+            for w, x in zip(ws, say): out.append(dict(a=round(S[k][0], 3), b=round(S[k + len(x) - 1][1], 3), w=w) if x else dict(a=None, b=None, w=w)); k += len(x)
+            for n, w in enumerate(out):                        # names and numbers it does not know: share the gap between their neighbours
+                if w['a'] is None:
+                    e = next((m for m in range(n, len(out)) if out[m]['a'] is not None), None); lo = out[n - 1]['b'] if n else 0; hi = out[e]['a'] if e is not None else len(a) / 16000; g = (hi - lo) / ((e if e is not None else len(out)) - n); w['a'], w['b'] = round(lo, 3), round(lo + max(.05, g), 3)
+            long = [w['w'] for w in out if w['b'] - w['a'] > 1.3]
+            print('Timed from the script.' + (f' CHECK: {", ".join(long[:5])} last too long, so the script and the voice differ there. It must hold everything that is said, mistakes included.' if long else '')); return out
+    print('ROUGH TIMES, up to a second or two off: use a caption file if there is one, and check the preview.'); n = 320; r = np.sqrt((a[:len(a) // n * n].reshape(-1, n) ** 2).mean(1)); r = np.convolve(r, np.ones(5) / 5, 'same'); spans = []
+    for i in np.nonzero(r > max(np.percentile(r, 90) * .12, np.percentile(r, 5) * 2.2))[0]:
+        t = i * n / 16000
+        if spans and t - spans[-1][1] < .22: spans[-1][1] = t + n / 16000
+        else: spans.append([t, t + n / 16000])
+    return spread(text, [x for x in spans if x[1] - x[0] > .12] or [[0, len(a) / 16000]])
 def cmd_words(o):
-    W, lang = hear(o.file, o.model, o.lang)
+    if o.file.lower().endswith(('.srt', '.vtt')): W, lang = from_captions(o.file), 'from the caption file'
+    elif o.script: W, lang = from_script(o.file, o.script), 'from the script'
+    else: W, lang = hear(o.file, o.model, o.lang)
     if not W: die('no speech found in this file.')
     json.dump(W, open(o.out, 'w', encoding='utf8'), ensure_ascii=False, indent=0)
     print(f'{len(W)} words, language {lang} -> {o.out}')
@@ -106,17 +151,26 @@ def cmd_words(o):
 def style_dirs():
     """personal styles and built-in ones, by name"""
     return {os.path.basename(os.path.dirname(f)): os.path.dirname(f) for base in (BUILTIN, MINE) for f in sorted(glob.glob(os.path.join(base, '*', 'style.json')))}
+def find_style(name):
+    """'3', 'style 3', 'style-3', 'Big Idea' and 'big-idea' all mean the same one"""
+    D = style_dirs(); n = re.sub(r'[^a-z0-9]+', '-', str(name).lower()).strip('-')
+    if n in D: return n
+    for k, d in D.items():
+        st = load(os.path.join(d, 'style.json')); num = str(st.get('number', '')); names = [clean_name(st['name'])] + [clean_name(a) for a in st.get('also', [])]
+        if n in names or (num and n in (num, 'style-' + num, 'style' + num)): return k
+    return name
 def style_of(name):
-    D = style_dirs()
+    D = style_dirs(); name = find_style(name)
     if name not in D: die(f"no style '{name}'. There is: " + ', '.join(D))
     fd = os.path.join(D[name], 'fonts')
     if fd not in FONTS: FONTS.insert(0, fd)
     st = load(os.path.join(D[name], 'style.json'))
+    for k, v in load(os.path.join(BUILTIN, 'quiet-tech', 'style.json')).items(): k in ('number', 'also') or st.setdefault(k, v)   # what a style leaves out
     if st.get('unfinished'): print(f"NOTE: style '{name}' is still a first draft: {st['unfinished']}")
     return st
 def cmd_styles(o):
-    for n, d in style_dirs().items():
-        s = load(os.path.join(d, 'style.json')); print(f"{n}: {s['name']} - {s['for']}" + ('' if d.startswith(BUILTIN) else '  [yours]') + ('  [unfinished]' if s.get('unfinished') else ''))
+    for s, d in sorted(((load(os.path.join(d, 'style.json')), d) for d in style_dirs().values()), key=lambda v: v[0].get('number', 99)):
+        print((f"{s['number']}. {s['name']}" if 'number' in s else os.path.basename(d)) + f" - {s['for']}" + ('' if d.startswith(BUILTIN) else '  [yours]') + ('  [unfinished]' if s.get('unfinished') else ''))
 def clean_name(n):
     n = re.sub(r'[^a-z0-9]+', '-', n.lower()).strip('-')
     return n or die('give the style a name made of letters or numbers')
@@ -136,7 +190,7 @@ def cmd_draft(o):
     base = os.path.dirname(os.path.abspath(o.out)); rel = lambda p: os.path.relpath(os.path.abspath(p), base).replace('\\', '/')
     isvid = not o.voice.lower().endswith(('.wav', '.mp3', '.m4a', '.aac', '.ogg', '.flac'))
     if isvid: warn_quality(o.voice); sf = meta(o.voice)['fps']; fps = min((24, 25, 30), key=lambda v: abs(v - (sf / 2 if sf > 45 else sf)))
-    plan = dict(style=o.style, voice=rel(o.voice), words=rel(o.words), fps=fps if isvid else st['fps'], segments=seg, fix={}, keep_case=[], captions=True, colour={},
+    plan = dict(style=find_style(o.style), voice=rel(o.voice), words=rel(o.words), fps=fps if isvid else st['fps'], segments=seg, fix={}, keep_case=[], captions=True, colour={},
                 shots=[dict(at=0, src='voice' if isvid else 'PUT-A-CLIP-HERE.mp4')], titles=[], flashes=[], popups=[], sfx=[], music=None)
     if os.path.exists(o.out) and not o.force: die(f'{o.out} exists. Use --force to start it over.')
     json.dump(plan, open(o.out, 'w', encoding='utf8'), ensure_ascii=False, indent=1)
@@ -164,10 +218,18 @@ class Plan:
         if not s.shots or s.shots[0]['at'] > .001: die('the first shot must start at 0')
         for i, x in enumerate(s.shots):
             x['end'] = s.shots[i + 1]['at'] if i + 1 < len(s.shots) else s.dur
+            for m in s.p.get('marks', []):
+                if x['at'] - .01 <= m['at'] < x['end']: m.setdefault('to', x['end'])
             for y in [x] + x.get('layers', []):
                 if check and y.get('src') == 'voice' and not s.p.get('voice'): die(f"shot at {x['at']}: this video has no voice recording, so src cannot be 'voice'")
                 if check and 'src' in y and y['src'] != 'voice' and not os.path.exists(s.f(y['src'])): die(f"shot at {x['at']}: cannot find {y['src']}")
-        s.caps = s.captions()
+        s.em = {re.sub(r"[^\w$£€%]+", '', k).lower() for k in s.p.get('emphasis', [])}; s.keeps = set(s.p.get('keep_case', [])) | {'I', "I'm", "I've", "I'll", "I'd"}
+        s.moments, used = LOOKS.build(s); s.words = [w for w in s.words if id(w) not in used] if used else s.words; s.caps = [] if s.st.get('moment', {}).get('every') else s.captions()
+    def spell(s, w):
+        """a word as a moment shows it: brand fixes, capitals, punctuation"""
+        c = s.st['moment']; bare = re.sub(r'^[^\w$£€%]+|[^\w%]+$', '', w['w']); t = {k.lower(): v for k, v in s.p.get('fix', {}).items()}.get(bare.lower(), bare)
+        if not t: return ''
+        keep = {k.lower(): k for k in s.keeps}; t = keep.get(t.lower(), t.lower() if c.get('case') == 'lower' and t == bare else t); return t + (w['w'][-1] if c.get('punctuation') and w['w'][-1] in '.,?!' else '')
     def f(s, p): return p if os.path.isabs(p) else os.path.join(s.dir, p)
     def src_time(s, t):
         i = max(k for k, o in enumerate(s.off) if o <= t + 1e-6); return min(s.seg[i][0] + t - s.off[i], s.seg[i][1] + 5)
@@ -192,6 +254,9 @@ class Plan:
             cur.append(dict(w, t=t, em=low in em))
             if end: flush()
         flush()
+        for a, b in zip(out, out[1:]) if c['max_words'] >= 6 else []:   # a subtitle never leaves one word on its own
+            if len(b['ws']) == 1 and len(a['ws']) > 3 and b['a'] - a['b'] < .4 and not re.search(r'[.?!]$', a['text']) and not any(a['a'] < k <= b['a'] + .05 for k in cuts):
+                w = a['ws'].pop(); b['ws'].insert(0, w); a['text'] = ' '.join(x[1] for x in a['ws']); b['text'] = ' '.join(x[1] for x in b['ws']); a['b'] = b['a'] = w[0]
         for i, x in enumerate(out):                       # hold each one until the next, so the screen never blinks
             n = out[i + 1]['a'] if i + 1 < len(out) else s.dur; end = n if n - x['b'] < c['hold'] else x['b'] + .15
             x['b'] = min([end] + [k for k in cuts if x['b'] - .1 <= k and k > x['a'] + .2])   # never hangs over into the next shot
@@ -247,9 +312,11 @@ def arrive(im, how, q, W, H, cx, cy, where):
     """entrances shared by captions, titles and layers -> (picture, opacity)"""
     if how == 'cut': return im, 1
     if how == 'fade': return im, min(1, q / .2 + .2)
+    if how == 'blur':
+        k = ease(q / .28); b = int(24 * (1 - k)) | 1; return (im if b < 3 else cv2.cvtColor(cv2.blur(cv2.cvtColor(im, cv2.COLOR_RGBA2mRGBA), (b, b)), cv2.COLOR_mRGBA2RGBA)), min(1, .15 + k)
     if how == 'pop': k = min(1, q / .2); z = .7 + .38 * ease(k / .6) if k < .6 else 1.08 - .08 * (k - .6) / .4; op = min(1, .5 + q / .08); dy = 0
     elif how == 'up': z = 1; k = ease(q / .25); op = min(1, .2 + q / .15); dy = (1 - k) * .03 * H
-    else: die(f'{where}: in is cut, fade, pop or up')
+    else: die(f'{where}: it can arrive with cut, fade, pop, up, or blur')
     if z == 1 and not dy: return im, op
     M = np.float32([[z, 0, cx * W * (1 - z)], [0, z, cy * H * (1 - z) + dy]]); pm = im.astype(np.float32); pm[..., :3] *= pm[..., 3:] / 255; pm = cv2.warpAffine(pm, M, (W, H))
     a = np.maximum(pm[..., 3:], 1e-3); pm[..., :3] = np.clip(pm[..., :3] * 255 / a, 0, 255); return pm.astype(np.uint8), op
@@ -288,13 +355,34 @@ def subject(fr):
     """0..1 mask of the main person or object"""
     global _net
     if _net is None:
-        import onnxruntime as ort; ort.set_default_logger_severity(3)
-        _net = ort.InferenceSession(os.path.join(ROOT, 'assets', 'models', 'u2netp.onnx'), providers=['CPUExecutionProvider'])
+        f = os.path.join(ROOT, 'assets', 'models', 'u2netp.onnx')
+        try:
+            import onnxruntime as ort; ort.set_default_logger_severity(3); so = ort.SessionOptions(); so.intra_op_num_threads = int(os.environ.get('REEL_THREADS', 0)); n = ort.InferenceSession(f, so, providers=['CPUExecutionProvider']); _net = lambda x: n.run(None, {n.get_inputs()[0].name: x})[0][0, 0]
+        except ImportError:                                    # OpenCV can run it too, same result
+            n = cv2.dnn.readNetFromONNX(f); _net = lambda x: (n.setInput(x), n.forward())[1][0, 0]
     x = cv2.resize(fr, (320, 320), interpolation=cv2.INTER_AREA).astype(np.float32); x /= max(x.max(), 1)
     x = ((x - [.485, .456, .406]) / [.229, .224, .225]).transpose(2, 0, 1)[None].astype(np.float32)
-    m = _net.run(None, {_net.get_inputs()[0].name: x})[0][0, 0]; m = (m - m.min()) / (m.max() - m.min() + 1e-6)
+    m = _net(x); m = (m - m.min()) / (m.max() - m.min() + 1e-6)
     m = cv2.resize(m, (fr.shape[1], fr.shape[0]), interpolation=cv2.INTER_CUBIC); return np.clip((m - .35) / .3, 0, 1).astype(np.float32)
 
+_face = None
+def face(fr):
+    """the biggest face as (left, top, right, bottom), 0 to 1, or None"""
+    global _face
+    h, w = fr.shape[:2]; z = (180, max(32, round(180 * h / w)))
+    if not hasattr(cv2, 'FaceDetectorYN'): return None
+    if _face is None: _face = cv2.FaceDetectorYN.create(os.path.join(ROOT, 'assets', 'models', 'yunet.onnx'), '', z, .7)
+    _face.setInputSize(z); r = _face.detect(cv2.cvtColor(cv2.resize(fr, z, interpolation=cv2.INTER_AREA), cv2.COLOR_RGB2BGR))[1]
+    if r is None: return None
+    x, y, w, h = max(r, key=lambda q: q[2] * q[3])[:4]; return x / z[0], y / z[1], (x + w) / z[0], (y + h) / z[1]
+def clear_of_face(f, y, half, tuck=False):
+    """where words of this height can go without covering a face. tuck: they stand behind the head, just over the hairline"""
+    if f is None: return y
+    if tuck: return max(half + .04, f[1] - .035 - half)
+    if y + half < f[1] - .05 or y - half > f[3] + .005: return y
+    up, down = f[1] - .07 - half, f[3] + .03 + half
+    if y < (f[1] + f[3]) / 2 and up - half > .05: return up
+    return down if down + half < .9 else up if up - half > .04 else y
 def grade_lut(g, k):
     if not g or not k: return None
     x = np.linspace(0, 1, 256); lut = np.zeros((256, 1, 3), np.uint8)
@@ -362,13 +450,13 @@ def frame_to(fr, W, H, zoom, cx, cy, fit):
     k = max(W / w, H / h) * zoom; vw, vh = W / k, H / k; x = min(max(cx * w - vw / 2, 0), w - vw); y = min(max(cy * h - vh / 2, 0), h - vh)
     M = np.float32([[k, 0, -x * k], [0, k, -y * k]])
     if k < 1: return cv2.warpAffine(fr, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-    o = cv2.warpAffine(fr, M, (W, H), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REPLICATE)
+    o = cv2.warpAffine(fr, M, (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE)
     if k > 1.05: a = min(.45, (k - 1) * .7); o = cv2.addWeighted(o, 1 + a, cv2.GaussianBlur(o, (0, 0), .9 * k), -a, 0)   # an enlarged picture gets its edges back
     return o
 
 class Renderer:
     def __init__(s, plan):
-        s.p = plan; s.st = plan.st; s.src = {}; s.cache = {}; s.trk = {}
+        s.p = plan; s.st = plan.st; s.src = {}; s.cache = {}; s.trk = {}; s.safe = {}; s.scout = None; s.cut = None; s.hidden = {}
         s.W, s.H, s.u = plan.W, plan.H, plan.u
         for t in plan.p.get('titles', []) + plan.p.get('popups', []): t.setdefault('to', plan.shot(t['at'])['end'])
     def correct(s, x, fr):
@@ -377,6 +465,18 @@ class Renderer:
         k = ('col', json.dumps(c, sort_keys=True))
         if k not in s.cache: s.cache[k] = colour_lut(c)
         return apply_grade(fr, *s.cache[k])
+    def clip(s, x): return s.reader(x)
+    def person(s, fr, t):
+        """the cut-out of the person, worked out on every second frame"""
+        k = (round(t * s.p.fps) // 2, s.p.shots.index(s.p.shot(t)))
+        if s.cut is None or s.cut[0] != k: s.cut = (k, subject(fr))
+        return s.cut[1]
+    def faces(s, x, a, b):
+        """everywhere a face goes between a and b"""
+        if 'card' in x: return None
+        if s.scout is None: s.scout = Renderer(s.p)
+        F = [f for f in (face(s.scout.picture(x, a + (b - a) * k)) for k in (.1, .5, .9)) if f]
+        return (min(f[0] for f in F), min(f[1] for f in F), max(f[2] for f in F), max(f[3] for f in F)) if F else None
     def reader(s, x):
         k = id(x)
         if k not in s.src:
@@ -401,6 +501,8 @@ class Renderer:
         g = x.get('grade', s.p.p.get('grade', s.st['grade']['strength']))
         key = ('lut', g); lut = s.cache.setdefault(key, grade_lut(s.st['grade'], g))
         if lut is not None: fr = apply_grade(fr, lut, 1 - (1 - s.st['grade']['sat']) * g)
+        if x.get('look'): fr = LOOKS.tint(fr, x['look'])
+        fr = LOOKS.film(s, fr, s.st['grade'], g)
         if blur: fr = cv2.GaussianBlur(fr, (0, 0), blur * s.u)
         if wd:                                               # the video sits in a window on a plain background
             k = ('win', id(x))
@@ -410,6 +512,7 @@ class Renderer:
             full[y0:y0 + hh, x0:x0 + ww] = fr[:hh, :ww] * a + full[y0:y0 + hh, x0:x0 + ww] * (1 - a); return full
         return fr.copy() if not fr.flags.writeable else fr
     def layers(s, fr, x, t):
+        mask = s.person(fr, t) if any(l.get('behind') for l in x.get('layers', [])) else None
         for l in x.get('layers', []):
             a = x['at'] + l.get('at', 0); e = x['at'] + l['to'] if 'to' in l else x['end']
             if not a <= t + 1e-6 < e: continue
@@ -425,13 +528,21 @@ class Renderer:
             if l.get('radius'): ImageDraw.Draw(m).rounded_rectangle([0, 0, w - 1, h - 1], l['radius'] * s.u, fill=255)
             m = np.asarray(m)
             if al is not None: m = (m * (cut(np.dstack([al] * 3))[..., 0] / 255.)).astype(np.uint8)
-            full = Image.new('RGBA', (s.W, s.H), (0, 0, 0, 0)); full.paste(Image.fromarray(np.dstack([pic, m])), (round(bx * s.W) + ox, round(by * s.H) + oy))
-            im, op = arrive(np.asarray(full), l.get('enter', 'cut'), t - a, s.W, s.H, bx + bw / 2, by + bh / 2, 'layer'); fr = over(fr, im, op)
+            if l.get('look'): pic = LOOKS.tint(pic, l['look'])
+            card = Image.fromarray(np.dstack([pic, m])); px, py = round(bx * s.W) + ox, round(by * s.H) + oy
+            if l.get('float'): f_ = l['float'] if l['float'] is not True else 1; py += round(9 * f_ * s.u * math.sin((t - a) * 2.1 + bx * 9)); px += round(4 * f_ * s.u * math.sin((t - a) * 1.4 + by * 7))
+            if l.get('border'):                              # a photo print: white edge
+                b = round((l['border'] if l['border'] is not True else 12) * s.u); c2 = Image.new('RGBA', (w + 2 * b, h + 2 * b), (0, 0, 0, 0)); ImageDraw.Draw(c2).rounded_rectangle([0, 0, w + 2 * b - 1, h + 2 * b - 1], (l.get('radius', 0) * s.u + b) if l.get('radius') else 0, fill=rgb(l.get('border_color', '#FFFFFF')) + (255,)); c2.alpha_composite(card, (b, b)); card = c2; px -= b; py -= b
+            if l.get('rot'): c2 = card.rotate(l['rot'], expand=True, resample=Image.BICUBIC); px -= (c2.width - card.width) // 2; py -= (c2.height - card.height) // 2; card = c2
+            if l.get('shadow'):
+                z = round((l['shadow'] if l['shadow'] is not True else 26) * s.u); c2 = Image.new('RGBA', (card.width + 4 * z, card.height + 4 * z), (0, 0, 0, 0)); k_ = Image.new('L', c2.size, 0); k_.paste(card.getchannel('A'), (2 * z + z // 3, 2 * z + z // 2)); k_ = k_.filter(ImageFilter.GaussianBlur(z * .6)).point(lambda v: int(v * .5)); c2.putalpha(k_); c2.alpha_composite(card, (2 * z, 2 * z)); card = c2; px -= 2 * z; py -= 2 * z
+            full = Image.new('RGBA', (s.W, s.H), (0, 0, 0, 0)); full.paste(card, (px, py))
+            im, op = arrive(np.asarray(full), l.get('enter', 'cut'), t - a, s.W, s.H, bx + bw / 2, by + bh / 2, 'layer'); fr = over(fr, im, op * (min(1, max(0, (e - t) / .15)) if l.get('exit') == 'fade' else 1), mask if l.get('behind') else None)
         return fr
     def scene(s, x, t):
         fr = s.layers(s.picture(x, t), x, t); how = x.get('enter', 'cut'); q = t - x['at']; i = s.p.shots.index(x)
-        L = x.get('enter_s', {'cut': 0, 'fade': .35, 'whip': .3, 'zoom': .3, 'white': .25, 'slide': 1.2}.get(how))
-        if L is None: die(f"shot at {x['at']}: enter is cut, fade, whip, slide, zoom or white")
+        L = x.get('enter_s', {'cut': 0, 'fade': .35, 'whip': .3, 'zoom': .3, 'white': .25, 'slide': 1.2, 'leak': 0, 'invert': 0, 'soft': 0}.get(how))
+        if L is None: die(f"shot at {x['at']}: enter is cut, fade, whip, slide, zoom, white, leak, invert or soft")
         if how == 'cut' or q >= L or not i: return fr
         k = (q + 1 / s.p.fps) / (L + 1 / s.p.fps)
         if how == 'white': return cv2.addWeighted(fr, k, np.full_like(fr, 255), 1 - k, 0)
@@ -451,6 +562,8 @@ class Renderer:
         if key not in s.cache: s.cache[key] = text_block(*a, **k)
         return s.cache[key]
     def card(s, x, q):
+        if x['card'] == 'wall': return LOOKS.wall(s, x, x['at'] + q)
+        if x['card'] == 'blank' and x.get('pattern'): return LOOKS.page(s, x)
         if x['card'] == 'blank': fr = np.empty((s.H, s.W, 3), np.uint8); fr[:] = rgb(x.get('color', s.st['card']['cta']['color'])); return fr
         c = s.st['card'][x['card']] if x['card'] in s.st['card'] else die(f"no card '{x['card']}' in this style"); fr = np.empty((s.H, s.W, 3), np.uint8); fr[:] = rgb(x.get('color', c['color']))
         if x['card'] == 'number':
@@ -480,6 +593,9 @@ class Renderer:
                     if A is not None: A[:, 2] /= k; T['M'] = np.vstack([A, [0, 0, 1]]) @ T['M']
         T['prev'], T['t'] = g, t; return T['M']
     def title(s, fr, ti, t, mask):
+        if any('count' in l for l in ti['lines']):           # a number that counts up
+            e = ease((t - ti['at']) / ti.get('count_s', 1.2)); ti = dict(ti, lines=[dict({k: v for k, v in l.items() if k != 'count'}, text=l.get('before', '') + f"{round(l['count'][0] + (l['count'][1] - l['count'][0]) * e):,}" + l.get('after', '')) if 'count' in l else l for l in ti['lines']])
+            return over(fr, text_block(s.lines(ti['lines'], 'title'), s.W, s.H, ti.get('x', .5), ti.get('y', s.st['title']['y']), s.u, align=ti.get('align', 'center'), glow=ti.get('glow', 0)), min(1, (t - ti['at'] + 1 / s.p.fps) / .15), mask if ti.get('behind') else None)
         c = s.st['title']; q = t - ti['at']; how = ti.get('in', c['in']); f = round(q * s.p.fps)
         op = ti.get('opacity', c['opacity'])
         if how == 'fade' and not any('at' in l for l in ti['lines']): op *= min(1, (q + 1 / s.p.fps) / c['fade_s'])
@@ -521,6 +637,7 @@ class Renderer:
             a = np.maximum(pm[..., 3:], 1e-3); pm[..., :3] = np.clip(pm[..., :3] * 255 / a, 0, 255); im = pm.astype(np.uint8)
         return over(fr, im, op, mask if ti.get('behind') else None)
     def popup(s, fr, po, t):
+        if po.get('kind') in ('badge', 'pill'): return LOOKS.badge(s, fr, po, t)
         if po.get('kind') == 'search':                       # a search bar opens and the words are typed into it
             q = t - po['at']; u = s.u; e = ease(q / .3); w, h = po.get('w', .52) * s.W * (.15 + .85 * e), 66 * u; cx, cy = po.get('x', .5) * s.W, po.get('y', .3) * s.H; im = Image.new('RGBA', (s.W, s.H), (255, 255, 255, 0)); d = ImageDraw.Draw(im)
             d.rounded_rectangle([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], h / 2, fill=(255, 255, 255, 255))
@@ -542,14 +659,18 @@ class Renderer:
             full = Image.new('RGBA', (s.W, s.H), (0, 0, 0, 0)); full.paste(im, (int(po.get('x', .5) * s.W - im.width / 2), int(po.get('y', .3) * s.H - im.height / 2))); s.cache[k] = np.asarray(full)
         return over(fr, s.cache[k], min(1, (t - po['at'] + 1 / s.p.fps) / .17))
     def caption(s, fr, t, x):
-        if x.get('captions', 'card' not in x) is False: return fr
-        c = s.st['caption']; hit = [k for k in s.p.caps if k['a'] <= t + 1e-6 < k['b']]
+        if x.get('captions', 'card' not in x or x['card'] == 'wall') is False: return fr
+        c = dict(s.st['caption'], **x['caption']) if x.get('caption') else s.st['caption']; hit = [k for k in s.p.caps if k['a'] <= t + 1e-6 < k['b']]
         if not hit: return fr
-        k = hit[-1]; y = x.get('caption_y', s.p.p.get('caption_y', c['y'])); cx = x.get('caption_x', .5)
+        if x.get('card') == 'blank' and not c.get('box') and 'color' not in x.get('caption', {}) and 'caption_color' not in x and min(rgb(c['color'])) + max(rgb(c['color'])) > 200 and s.raw[int((x.get('caption_y') or s.p.p.get('caption_y') or c['y']) * s.H) - 20:][:40, s.W // 3:s.W * 2 // 3].mean() > 140: c = dict(c, color='#1B1B1B', shadow=None, emphasis_color=None)      # dark words on a light page
+        k = hit[-1]; cx = x.get('caption_x', .5); y = x.get('caption_y', s.p.p.get('caption_y'))
+        if y is None:                                        # stays put through the shot, and steps aside only if a face is there
+            if id(x) not in s.safe: s.safe[id(x)] = clear_of_face(s.faces(x, x['at'], x['end']), c['y'], .6 * c['size'] * s.u / s.H * max(1, c.get('rows', 1)))
+            y = s.safe[id(x)]
         half = x.get('enter') in ('slide', 'whip') and t - x['at'] < x.get('enter_s', 1.2 if x['enter'] == 'slide' else .3) * .6   # measure again once the new picture is there
         if ('ink', k['a'], y, half) not in s.cache:                # light words, unless what is behind them is light
             w = text_width(k['text'], font(c['font'], c['size'] * s.u), c['tracking']); a = s.raw[int((y - .015) * s.H):int((y + .015) * s.H), int(max(0, cx * s.W - w / 2)):int(cx * s.W + w / 2)]
-            s.cache[('ink', k['a'], y, half)] = c['dark'] if a.size and (a.mean(2) > 165).mean() > .5 else c['color']
+            s.cache[('ink', k['a'], y, half)] = c.get('dark', c['color']) if a.size and (a.mean(2) > 165).mean() > .5 else c['color']
         ink = x.get('caption_color', s.cache[('ink', k['a'], y, half)])
         if any(c.get(n) for n in ('stroke', 'shadow', 'box', 'highlight', 'highlight_box', 'emphasis_color', 'build', 'rows')) or c.get('in', 'cut') != 'cut':
             if c.get('stroke') or c.get('box'): ink = x.get('caption_color', c['color'])
@@ -568,11 +689,22 @@ class Renderer:
         im = s.block(('c', k['text'], y, cx, ink), [dict(text=k['text'], font=c['font'], size=c['size'], color=ink, tracking=c['tracking'])], s.W, s.H, cx, y, s.u)
         return over(fr, im)
     def frame(s, t):
-        x = s.p.shot(t); fr = s.scene(x, t); s.raw = fr
+        x = s.p.shot(t); fr = s.scene(x, t)
+        near = min((y for y in s.p.shots[1:] if y.get('enter') in ('leak', 'invert', 'soft')), key=lambda y: abs(t - y['at']), default=None)   # these start before the cut
+        if near:
+            d = t - near['at']; how = near['enter']
+            if how == 'invert' and -1.5 / s.p.fps < d < 1.5 / s.p.fps: fr = 255 - fr
+            if how == 'soft' and abs(d) < .2: b = 26 * s.u * (1 - abs(d) / .2); fr = cv2.GaussianBlur(cv2.resize(fr, None, fx=.25, fy=.25, interpolation=cv2.INTER_AREA), (0, 0), max(.1, b / 4)); fr = cv2.resize(fr, (s.W, s.H), interpolation=cv2.INTER_CUBIC)
+        s.raw = fr
         now = lambda k: [e for e in s.p.p.get(k, []) if e['at'] <= t + 1e-6 < e.get('to', e['at'] + s.st['flash']['s'])]
-        tis, fl = now('titles'), now('flashes'); mask = subject(fr) if any(not e.get('box') and not e.get('whole') for e in fl) or any(i.get('behind') for i in tis) else None
-        if tis: s.raw = fr.copy()
+        tis, fl = now('titles'), now('flashes'); mo = [m for m in s.p.moments if m['at'] <= t + 1e-6 < m['to']]; mk = [m for m in s.p.p.get('marks', []) if m['at'] <= t + 1e-6 < m.get('to', x['end'])]; mask = s.person(fr, t) if any(not e.get('box') and not e.get('whole') for e in fl) or any(i.get('behind') for i in tis + mo + mk) else None
+        if tis or mo or mk: s.raw = fr.copy()
+        for m in mk:
+            if m.get('under', True): fr = LOOKS.draw_mark(s, fr, m, t, mask)
         for ti in tis: fr = s.title(fr, ti, t, mask)
+        for m in mo: fr = LOOKS.draw_moment(s, fr, m, t, mask if m.get('behind') else None)
+        for m in mk:
+            if not m.get('under', True): fr = LOOKS.draw_mark(s, fr, m, t, mask)
         for e in now('spots'):                               # everything goes dark except one place
             q = min(t - e['at'], e['to'] - t); k = e.get('dim', .55) * min(1, (q + 1 / s.p.fps) / .2); m = np.ones(fr.shape[:2], np.float32); x0, y0, w, h = e['box']; m[int(y0 * s.H):int((y0 + h) * s.H), int(x0 * s.W):int((x0 + w) * s.W)] = 0
             m = cv2.GaussianBlur(m, (0, 0), 14 * s.u); fr = (fr * (1 - m[..., None] * k)).astype(np.uint8)
@@ -586,19 +718,29 @@ class Renderer:
             if e.get('detail'): lum = s.raw.mean(2); m = m * np.clip((lum - 40) / 50, .25, 1)
             fr = (fr * (1 - m[..., None]) + col * m[..., None]).astype(np.uint8)
         for po in now('popups'): fr = s.popup(fr, po, t)
-        return s.caption(fr, t, x)
+        fr = s.caption(fr, t, x)
+        if near and near['enter'] == 'leak' and abs(t - near['at']) < .42: fr = LOOKS.leak(s, fr, (t - near['at']) / .42, s.p.shots.index(near) % 2)
+        return fr
 
+LOOKS.bind(face=face, clear_of_face=clear_of_face, font=font, text_width=text_width, draw_text=draw_text, rgb=rgb, frame_to=frame_to, over=over, die=die)
 def cmd_preview(o):
     p = Plan(o.plan); R = Renderer(p); out = o.out or os.path.join(p.dir, 'preview'); os.makedirs(out, exist_ok=True)
     ts = [float(v) for v in o.at.split(',')] if o.at else list(np.arange(0, p.dur - .02, o.every or max(.5, p.dur / 24)))
     ts = [min(t, p.dur - 1 / p.fps) for t in ts]; tiles = []; tw = 270; th = int(tw * p.H / p.W)
+    said = set()
     for t in ts:
         warm = [max(0, i['at']) for i in p.p.get('titles', []) if i.get('track') and i['at'] < t < i['to']]
         for w in warm:                                       # a pinned title has to be followed from its first frame
             R.trk.clear()
             for k in np.arange(w, t, 1 / p.fps): R.frame(k)
         f = Image.fromarray(R.frame(round(t * p.fps) / p.fps)); f.save(os.path.join(out, f'{t:06.2f}.jpg'), quality=92)
+        for m in p.moments:                                  # words placed by hand can still land on a face
+            if m['at'] <= t < m['to'] and 'y' in m and not m.get('behind') and id(m) not in said and 'card' not in p.shot(t):
+                b = R.cache.get(('span', id(m))); fc = face(R.raw)
+                if fc and b and b[0] < fc[3] and b[1] > fc[1] + .02: said.add(id(m)); print(f"FACE: the words at {m['at']:.1f} s are over the face. Leave out y and they place themselves")
         s = f.resize((tw, th)); ImageDraw.Draw(s).text((8, 6), f'{t:.2f}', fill='#ff0', font=font('Poppins-SemiBold', 20), stroke_width=2, stroke_fill='black'); tiles.append(s)
+    for h, at, w, when in R.hidden.values():
+        if h > .38: print(f'HIDDEN: at {when:.1f} s the head covers {h:.0%} of "{w}". Shorter word, a stiller moment, or behind: false')
     c = min(8, len(tiles)); sh = Image.new('RGB', (c * (tw + 6), math.ceil(len(tiles) / c) * (th + 6)), 'white')
     for i, f in enumerate(tiles): sh.paste(f, (i % c * (tw + 6), i // c * (th + 6)))
     sh.save(os.path.join(out, 'sheet.jpg'), quality=88); print(f"{len(ts)} stills -> {os.path.join(out, 'sheet.jpg')}")
@@ -633,21 +775,66 @@ def mix(p, out):
         env = np.minimum(1, np.minimum(np.arange(n) / (.3 * SR), (n - np.arange(n)) / (1.2 * SR))); lay((s * env).astype(np.float32), 0, .1 * db(m['music_db'] + mu.get('gain', 0)))
     y = np.tanh(y * .9) if np.abs(y).max() > 1 else y
     with wave.open(out, 'wb') as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(y, -1, 1) * 32767).astype('<i2').tobytes())
+def pieces(p):
+    """places where the video can be split without anyone seeing it: no words, title or effect is halfway through"""
+    n = int(round(p.dur * p.fps)); busy = [(c['a'], c['b']) for c in p.caps] + [(m['at'], m['to']) for m in p.moments]
+    for k in ('titles', 'popups', 'flashes', 'marks', 'spots'): busy += [(e['at'], e.get('to') or p.shot(e['at'])['end']) for e in p.p.get(k, [])]
+    for x in p.shots[1:]:
+        if x.get('enter', 'cut') != 'cut': busy.append((x['at'] - .45, x['at'] + max(.45, x.get('enter_s', 1.2 if x['enter'] == 'slide' else .4))))
+    out = [0]
+    for f in range(1, n):
+        t = f / p.fps
+        if f - out[-1] >= 1.5 * p.fps and n - f >= p.fps and not any(a + .5 / p.fps < t < b - .5 / p.fps for a, b in busy): out.append(f)
+    return list(zip(out, out[1:] + [n]))
+def room():
+    """how many pieces to draw at once on this computer"""
+    m = []
+    for f in ('/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes'):
+        try: m.append(int(open(f).read()))
+        except (OSError, ValueError): pass
+    try: m.append(os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES'))
+    except (AttributeError, ValueError, OSError): pass
+    try: c = len(os.sched_getaffinity(0))
+    except AttributeError: c = os.cpu_count() or 1
+    return max(1, min(6, c, int((min(m) if m else 8e9) / 1.1e9)))
 def cmd_render(o):
     p = Plan(o.plan)
     if o.draft: p.W, p.H, p.u = p.W // 4 * 2, p.H // 4 * 2, p.u * (p.W // 4 * 2) / p.W
-    R = Renderer(p); n = int(round(p.dur * p.fps)); wav = os.path.splitext(o.out)[0] + '.mix.wav'; os.makedirs(os.path.dirname(os.path.abspath(o.out)), exist_ok=True); mix(p, wav)
-    a = ['-hide_banner', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{p.W}x{p.H}', '-r', p.fps, '-i', '-', '-i', wav, '-af', f"loudnorm=I={p.st['mix']['lufs']}:TP=-1.5:LRA=11", '-ar', SR, '-ac', 2,
-         '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-preset', 'veryfast' if o.draft else 'medium', '-crf', 26 if o.draft else 15, '-c:a', 'aac', '-b:a', '256k', '-t', f'{n / p.fps:.4f}', '-movflags', '+faststart', o.out]
-    e = subprocess.Popen([FF, *map(str, a)], stdin=subprocess.PIPE)
+    if o.piece:                                            # one worker, one piece
+        cv2.setNumThreads(1); a, b = map(int, o.piece.split('-')); R = Renderer(p); tmp = o.out + '.part.mp4'
+        e = subprocess.Popen([FF, *map(str, ['-hide_banner', '-y', '-v', 'error', '-threads', 2, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{p.W}x{p.H}', '-r', p.fps, '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-threads', 2, '-preset', 'veryfast' if o.draft else 'medium', '-crf', 26 if o.draft else 15, '-video_track_timescale', 90000, tmp])], stdin=subprocess.PIPE)
+        try:
+            for i in range(a, b): e.stdin.write(R.frame(i / p.fps).tobytes())
+            e.stdin.close()
+        except BrokenPipeError: pass
+        if e.wait(): die('a piece of the video could not be written')
+        os.replace(tmp, o.out); return
+    t0 = time.time(); os.makedirs(os.path.dirname(os.path.abspath(o.out)), exist_ok=True); d = os.path.splitext(o.out)[0] + '.pieces'; n = int(round(p.dur * p.fps)); P = pieces(p)
+    key = hashlib.sha1(json.dumps([p.p, p.st, p.W, [os.path.getmtime(f) for f in sorted(glob.glob(os.path.join(HERE, '*.py')))], [os.path.getmtime(p.f(v)) for v in [p.p.get('voice'), p.p.get('words')] + [y['src'] for x in p.shots for y in [x] + x.get('layers', []) if y.get('src') not in (None, 'voice')] if v]], sort_keys=True, default=str).encode()).hexdigest()
+    if not (os.path.exists(os.path.join(d, 'key')) and open(os.path.join(d, 'key')).read() == key):   # the plan changed: start over
+        for f in glob.glob(os.path.join(d, '*.mp4')): os.remove(f)
+        os.makedirs(d, exist_ok=True); open(os.path.join(d, 'key'), 'w').write(key)
+    todo = [(k, a, b) for k, (a, b) in enumerate(P) if not os.path.exists(os.path.join(d, f'{k:04d}.mp4'))]; todo.sort(key=lambda v: v[1] - v[2]); live = []; jobs = o.jobs or room(); env = dict(os.environ, OMP_NUM_THREADS='1', REEL_THREADS='1')
+    print(f'{p.dur:.0f} s of video in {len(P)} pieces, {jobs} at a time' + (f', {len(P) - len(todo)} already done' if len(todo) < len(P) else ''), flush=True)
     try:
-        for i in range(n):
-            e.stdin.write(R.frame(i / p.fps).tobytes())
-            if i % (p.fps * 5) == 0: print(f'  {i / p.fps:.0f} / {p.dur:.0f} s', flush=True)
-        e.stdin.close()
-    except BrokenPipeError: pass
-    if e.wait(): die('the video could not be written')
-    os.remove(wav); print(f'{o.out}: {n / p.fps:.1f} s, {p.W}x{p.H}, {p.fps} fps')
+        while todo or live:
+            while todo and len(live) < jobs and not (o.seconds and time.time() - t0 > o.seconds):
+                k, a, b = todo.pop(0); live.append((subprocess.Popen([sys.executable, os.path.abspath(__file__), 'render', o.plan, '--out', os.path.join(d, f'{k:04d}.mp4'), '--piece', f'{a}-{b}'] + (['--draft'] if o.draft else []), env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE), k))
+            for w in live[:]:
+                if w[0].poll() is None: continue
+                live.remove(w)
+                if w[0].returncode: die(w[0].stderr.read().decode(errors='replace').strip()[-600:] or 'a piece of the video failed')
+                done = sum(b - a for k, (a, b) in enumerate(P) if os.path.exists(os.path.join(d, f'{k:04d}.mp4'))); print(f'  {done / n:.0%}', flush=True)
+            if not live and todo: print(f'NOT FINISHED ({done / n:.0%}). Run the same command again to carry on.'); return
+            time.sleep(.1)
+    finally:
+        for w in live: w[0].kill()
+    wav = os.path.join(d, 'mix.wav'); mix(p, wav); lst = os.path.join(d, 'list.txt'); open(lst, 'w').write(''.join(f"file '{k:04d}.mp4'\n" for k in range(len(P))))
+    run(['-v', 'error', '-f', 'concat', '-safe', 0, '-i', lst, '-i', wav, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-af', f"loudnorm=I={p.st['mix']['lufs']}:TP=-1.5:LRA=11", '-ar', SR, '-ac', 2, '-c:a', 'aac', '-b:a', '256k', '-t', f'{n / p.fps:.4f}', '-movflags', '+faststart', o.out])
+    for f in glob.glob(os.path.join(d, '*.mp4')) + [wav, lst, os.path.join(d, 'key')]: os.remove(f)
+    try: os.rmdir(d)
+    except OSError: pass
+    print(f'{o.out}: {n / p.fps:.1f} s, {p.W}x{p.H}, {p.fps} fps, made in {time.time() - t0:.0f} s')
 
 # ---------- study a reference
 def cmd_study(o):
@@ -693,24 +880,24 @@ def cmd_learn(o):
             c.set(cv2.CAP_PROP_POS_MSEC, t * 1000); ok, fr = c.read()
             if ok: cv2.imwrite(os.path.join(w, 'full', f'{t:06.2f}.jpg'), fr)
         c.release(); print('said: ' + ' '.join(x['w'] for x in W))
-    st = load(os.path.join(BUILTIN, 'style-1', 'style.json')); fps = min((24, 25, 30), key=lambda v: abs(v - (np.median([r['fps'] for r in R]) if np.median([r['fps'] for r in R]) < 45 else 30)))
+    st = load(os.path.join(BUILTIN, 'quiet-tech', 'style.json')); fps = min((24, 25, 30), key=lambda v: abs(v - (np.median([r['fps'] for r in R]) if np.median([r['fps'] for r in R]) < 45 else 30)))
     ps = [r['longest_usual_pause'] for r in R if r['longest_usual_pause'] is not None]
-    st.update(name=o.name, fps=fps, unfinished='pace and pauses are measured, but type, colours and moves are still copied from style-1. Read the sheets, set them, then delete this line.'); st['for'] = 'fill in: what kind of video this suits'
+    [st.pop(k, None) for k in ('number', 'also')]; st.update(name=o.name, fps=fps, unfinished='pace and pauses are measured, but type, colours and moves are still copied from Quiet Tech. Read the sheets, set them, then delete this line.'); st['for'] = 'fill in: what kind of video this suits'
     st['cut']['max_pause'] = round(min(.6, max(.12, float(np.median(ps)))), 2) if ps else .32; st['grade']['strength'] = 0
     st['measured'] = [{k: r[k] for k in ('cuts_per_minute', 'average_shot', 'words_per_minute', 'longest_usual_pause', 'fps', 'colours')} for r in R]
     os.makedirs(os.path.join(d, 'fonts'), exist_ok=True); json.dump(st, open(os.path.join(d, 'style.json'), 'w', encoding='utf8'), indent=1, ensure_ascii=False)
     print(f'\nStarted style {n}: {d}\nSheets, full-size stills and words: {work}\nNext: references/copy-a-style.md, step 2')
 def cmd_font(o):
-    D = style_dirs()
+    D = style_dirs(); o.style = find_style(o.style)
     if o.style not in D: die(f"no style '{o.style}'")
     get = lambda u: urllib.request.urlopen(urllib.request.Request(u, headers={'User-Agent': 'curl/8'}), timeout=40).read()
-    try: css = get('https://fonts.googleapis.com/css2?family=' + urllib.parse.quote_plus(o.family) + f':wght@{o.weight}').decode(); u = re.search(r'url\((https://fonts\.gstatic\.com/[^)]+\.ttf)\)', css); data = get(u.group(1))
+    try: css = get('https://fonts.googleapis.com/css2?family=' + urllib.parse.quote_plus(o.family) + (f':ital,wght@1,{o.weight}' if o.italic else f':wght@{o.weight}')).decode(); u = re.search(r'url\((https://fonts\.gstatic\.com/[^)]+\.ttf)\)', css); data = get(u.group(1))
     except Exception as e: die(f'Google Fonts did not give "{o.family}" in weight {o.weight} ({e}). Check the spelling, or try 400 or 700.')
-    n = re.sub(r'\W', '', o.family) + f'-{o.weight}'; d = os.path.join(D[o.style], 'fonts'); os.makedirs(d, exist_ok=True); p = os.path.join(d, n + '.ttf'); open(p, 'wb').write(data)
+    n = re.sub(r'\W', '', o.family) + f'-{o.weight}' + ('i' if o.italic else ''); d = os.path.join(D[o.style], 'fonts'); os.makedirs(d, exist_ok=True); p = os.path.join(d, n + '.ttf'); open(p, 'wb').write(data)
     ImageFont.truetype(p, 20); print(f'"font": "{n}"  ({o.family}, from Google Fonts, free to use)')
 KIND = ('.json', '.md', '.ttf', '.otf', '.txt')
 def cmd_share(o):
-    D = style_dirs()
+    D = style_dirs(); o.style = find_style(o.style)
     if o.style not in D: die(f"no style '{o.style}'. There is: " + ', '.join(D))
     out = o.out or o.style + '.zip'; d = D[o.style]
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
@@ -785,11 +972,10 @@ def cmd_get(o):
     if f.lower().endswith(('.mp4', '.mov', '.m4v', '.webm')): warn_quality(f)
 
 def cmd_check(o):
-    import importlib; ok = True
-    for m in ('numpy', 'cv2', 'PIL', 'onnxruntime', 'faster_whisper'):
-        try: importlib.import_module(m); print('ok  ' + m)
-        except Exception as e: ok = False; print(f'MISSING  {m} ({e})')
-    subject(np.zeros((64, 64, 3), np.uint8)) if ok else None; font('Poppins-Medium', 20); print('ok  ffmpeg, fonts, cut-out model' if ok else 'Run setup.py'); sys.exit(0 if ok else 1)
+    import importlib.util as U; font('Poppins-Medium', 20); subject(np.zeros((64, 64, 3), np.uint8)); print('ok  pictures, fonts, cut-out, ffmpeg' + ('' if hasattr(cv2, 'FaceDetectorYN') else ' (old OpenCV: captions will not step off faces by themselves, so set y by hand)'))
+    if b'libx264' not in subprocess.run([FF, '-hide_banner', '-encoders'], capture_output=True).stdout: die('this ffmpeg cannot write MP4 (no libx264). Run: pip install imageio-ffmpeg')
+    print('ok  speech to text' if U.find_spec('faster_whisper') else 'no  speech to text. Works without it: "words captions.srt", or "words <video> --script <text>" ' + ('(exact)' if U.find_spec('pocketsphinx') else '(rough: pip install pocketsphinx makes it exact)'))
+    print('ok  video links' if U.find_spec('yt_dlp') else 'no  video links. Ask for the file'); print(f'ok  {room()} pieces at a time')
 
 if __name__ == '__main__':
     if hasattr(sys.stdout, 'reconfigure'): sys.stdout.reconfigure(encoding='utf8')
@@ -799,14 +985,14 @@ if __name__ == '__main__':
     q = S.add_parser('person'); q.add_argument('name'); q.add_argument('--folder', default='people')
     q = S.add_parser('library'); q.add_argument('folder')
     q = S.add_parser('get'); q.add_argument('link'); q.add_argument('--out', default='.')
-    q = S.add_parser('words'); q.add_argument('file'); q.add_argument('--out', default='words.json'); q.add_argument('--model', default='small'); q.add_argument('--lang', default='en', help='en, yo, fr... or auto')
+    q = S.add_parser('words'); q.add_argument('file'); q.add_argument('--out', default='words.json'); q.add_argument('--model', default='small'); q.add_argument('--script', help='what is said, as text or a text file, when the speech model cannot be downloaded'); q.add_argument('--lang', default='en', help='en, yo, fr... or auto')
     q = S.add_parser('draft'); q.add_argument('words'); q.add_argument('--voice', required=True); q.add_argument('--style', required=True); q.add_argument('--out', default='plan.json'); q.add_argument('--drop', help='word numbers to leave out, e.g. 0-6,20-31'); q.add_argument('--force', action='store_true')
     q = S.add_parser('script'); q.add_argument('plan')
     q = S.add_parser('preview'); q.add_argument('plan'); q.add_argument('--at'); q.add_argument('--every', type=float); q.add_argument('--out')
-    q = S.add_parser('render'); q.add_argument('plan'); q.add_argument('--out', required=True); q.add_argument('--draft', action='store_true')
+    q = S.add_parser('render'); q.add_argument('plan'); q.add_argument('--out', required=True); q.add_argument('--draft', action='store_true'); q.add_argument('--jobs', type=int, help='pieces at once'); q.add_argument('--seconds', type=float, help='stop after this long; the same command carries on'); q.add_argument('--piece', help=argparse.SUPPRESS)
     q = S.add_parser('study'); q.add_argument('file'); q.add_argument('--out', required=True); q.add_argument('--from', dest='start', type=float, default=0); q.add_argument('--to', dest='end', type=float); q.add_argument('--fps', type=float, default=2); q.add_argument('--threshold', type=float, default=22)
     q = S.add_parser('learn'); q.add_argument('files', nargs='+'); q.add_argument('--name', required=True); q.add_argument('--out'); q.add_argument('--lang', default='en'); q.add_argument('--max', type=float, default=90, help='seconds of each video to study'); q.add_argument('--force', action='store_true')
-    q = S.add_parser('font'); q.add_argument('family'); q.add_argument('--weight', type=int, default=700); q.add_argument('--style', required=True)
+    q = S.add_parser('font'); q.add_argument('family'); q.add_argument('--weight', type=int, default=700); q.add_argument('--italic', action='store_true'); q.add_argument('--style', required=True)
     q = S.add_parser('share'); q.add_argument('style'); q.add_argument('--out')
     q = S.add_parser('add'); q.add_argument('zip'); q.add_argument('--force', action='store_true')
     o = P.parse_args(); globals()['cmd_' + o.cmd](o)
