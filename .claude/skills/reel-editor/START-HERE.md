@@ -8,7 +8,9 @@ This is a video editor you talk to. You give it your video, it gives you back a 
 
 **Claude desktop (Code tab) or Claude Code:** drop the zip in the chat and say: *"Install this skill for all my projects and run its setup."* Then start a new chat.
 
-**ChatGPT:** if your plan has Skills, upload the zip there. If not, attach the zip in a chat and say: *"Unzip this, read SKILL.md and follow it to edit my video."*
+**ChatGPT:** if your plan has Skills, upload the zip there. If not, attach the zip in a chat and say: *"Unzip this, read SKILL.md and follow it to edit my video."* Speech to text is inside the zip, so it works without internet there. Had an older copy? Remove it first, then add this one.
+
+**The app says the zip is too big?** Attach it in the chat instead of adding it as a skill, with that same sentence.
 
 **Anything else that can run Python** (Codex, Cursor, Gemini CLI): put the unzipped folder in your project and say: *"Read reel-editor/SKILL.md and follow it."*
 

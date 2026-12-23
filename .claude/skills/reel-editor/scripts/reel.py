@@ -29,7 +29,7 @@ try:
     import cv2, numpy as np
     from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
 except ImportError as e: die(f'{e.name} is not installed. Run setup.py first, then use the Python it prints.')
-sys.path.insert(0, HERE); import sfx as SFX, looks as LOOKS, colour as COLOUR, choose as CHOOSE
+sys.path.insert(0, HERE); import sfx as SFX, looks as LOOKS, colour as COLOUR, choose as CHOOSE, ears as EARS
 SR = 48000
 
 def ffmpeg():
@@ -73,6 +73,7 @@ def hdr_cube(kind, path, n=33):
     m = l.max(1, keepdims=True); l = .7 * l * f(m) / np.maximum(m, 1e-9) + .3 * f(l)
     l = np.clip(l @ np.array([[1.6605, -.5876, -.0728], [-.1246, 1.1329, -.0083], [-.0182, -.1006, 1.1187]]).T, 0, 1); o = l ** (1 / 2.2)
     with open(path, 'w') as f: f.write(f'LUT_3D_SIZE {n}\n' + '\n'.join('%.6f %.6f %.6f' % tuple(z) for z in o))
+PATIENCE = None
 def sdr(path):
     """the file itself, or for HDR footage a converted copy kept in the reel-editor cache"""
     k = probe(path)['hdr']
@@ -80,9 +81,18 @@ def sdr(path):
     import hashlib; st = os.stat(path); d = os.path.join(os.path.expanduser('~'), '.reel-editor', 'cache'); os.makedirs(d, exist_ok=True)
     out = os.path.join(d, hashlib.sha1(f'{os.path.abspath(path)}{st.st_size}{st.st_mtime_ns}v2'.encode()).hexdigest()[:16] + '.mp4')
     if not os.path.exists(out):
-        print(f'{os.path.basename(path)} is HDR: converting its colours once', flush=True); hdr_cube(k, os.path.join(d, k + '.cube')); tmp = os.path.basename(out)[:-4] + '.part.mp4'
-        run(['-i', os.path.abspath(path), '-an', '-vf', f'scale=in_color_matrix=bt2020:in_range=tv:out_range=pc,format=gbrp10le,lut3d={k}.cube,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-fps_mode', 'passthrough', '-c:v', 'libx264', '-preset', 'fast', '-crf', 10,
-             '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', tmp], cwd=d); os.replace(os.path.join(d, tmp), out)
+        tmp = os.path.basename(out)[:-4] + '.part.mp4'; part = os.path.join(d, tmp); busy = lambda: os.path.exists(part) and time.time() - os.path.getmtime(part) < 40
+        args = ['-i', os.path.abspath(path), '-an', '-vf', f'scale=in_color_matrix=bt2020:in_range=tv:out_range=pc,format=gbrp10le,lut3d={k}.cube,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-fps_mode', 'passthrough', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '10',
+                '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv']
+        if not busy(): print(f'{os.path.basename(path)} is HDR: converting its colours once. If this gets stopped, it goes on by itself; run the same command again.', flush=True); hdr_cube(k, os.path.join(d, k + '.cube'))
+        if os.name == 'nt': run(args + [tmp], cwd=d); os.replace(part, out)
+        else:                                                      # on its own, so a chat app that stops the command doesn't throw the work away
+            q = None if busy() else subprocess.Popen(['sh', '-c', 'f="$1"; o="$2"; shift 2; "$@" "$f" && mv "$f" "$o"', 'sh', tmp, out, FF, '-hide_banner', '-loglevel', 'error', '-y', *args], cwd=d, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True); t0 = time.time()
+            while not os.path.exists(out):
+                time.sleep(.3)
+                if q and q.poll() is not None and not os.path.exists(out): die(f'could not convert the colours of {os.path.basename(path)}. Is the disk full?')
+                if not q and not busy() and not os.path.exists(out): return sdr(path)
+                if PATIENCE and time.time() - t0 > PATIENCE: print('Still converting. Run the same command again.'); sys.exit(0)
     return out
 def rgb(h): h = h.lstrip('#'); return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 def smooth(x): x = min(1, max(0, x)); return x * x * (3 - 2 * x)
@@ -90,13 +100,19 @@ def ease(x): x = min(1, max(0, x)); return 1 - (1 - x) ** 3
 
 # ---------- words
 def hear(file, model='small', lang='en'):
-    try: from faster_whisper import WhisperModel
-    except ImportError: die('no speech to text here. ' + NO_MODEL)
     a = audio(file, 16000); o = argparse.Namespace(model=model, lang=lang)
     if not len(a) or np.abs(a).max() < 1e-4: return [], lang
-    try: m = WhisperModel(o.model, compute_type='int8')
-    except Exception as e: die(f'the speech model could not download ({type(e).__name__}). It needs internet the first time. ' + NO_MODEL)
     n = 1600; r = np.sqrt((a[:len(a) // n * n].reshape(-1, n) ** 2).mean(1)); a = np.clip(a * min(20, .1 / (np.percentile(r, 90) + 1e-5)), -1, 1)   # quiet phone audio
+    m = why = None
+    if model != 'built-in':
+        try: from faster_whisper import WhisperModel; m = WhisperModel(o.model, compute_type='int8')
+        except Exception as e: why = f'the bigger speech model is not available here ({type(e).__name__})'
+    if m is None:
+        W = EARS.listen(a) if lang in ('en', 'auto') else None
+        if W is None: die((why or 'the built-in speech model cannot run here') + ('. The built-in one only knows English. ' if lang not in ('en', 'auto') else '. ') + NO_MODEL)
+        print('Used the built-in speech model (English). It is smaller, so read the words against the sense of the video: names, numbers, "can" or "can\'t". Correct them with "fix" in the plan, and ask the person about any you are not sure of.'); long = [f"{w['w']} at {w['a']:.1f}" for w in W if w['b'] - w['a'] > 1.1]
+        if long: print('CHECK: ' + ', '.join(long[:6]) + ' lasted long. There may be a stumble or a missed word there.')
+        return W, 'en'
     if o.lang == 'auto':                                       # judge the language on the loud part, not on a silent start
         loud = np.repeat(r > np.percentile(r, 90) * .15, n); lang, pr, _ = m.detect_language(a[:len(loud)][loud])
         o.lang = lang; print(f'Language: {lang} ({pr:.0%} sure). Wrong? Name it, e.g. --lang en')
@@ -1031,7 +1047,7 @@ def cmd_get(o):
 def cmd_check(o):
     import importlib.util as U; font('Poppins-Medium', 20); subject(np.zeros((64, 64, 3), np.uint8)); print('ok  pictures, fonts, cut-out, ffmpeg' + ('' if hasattr(cv2, 'FaceDetectorYN') else ' (old OpenCV: captions will not step off faces by themselves, so set y by hand)'))
     if b'libx264' not in subprocess.run([FF, '-hide_banner', '-encoders'], capture_output=True).stdout: die('this ffmpeg cannot write MP4 (no libx264). Run: pip install imageio-ffmpeg')
-    print('ok  speech to text' if U.find_spec('faster_whisper') else 'no  speech to text. Works without it: "words captions.srt", or "words <video> --script <text>" ' + ('(exact)' if U.find_spec('pocketsphinx') else '(rough: pip install pocketsphinx makes it exact)'))
+    print('ok  speech to text' if U.find_spec('faster_whisper') else 'ok  speech to text, built in, no internet needed (English)' if EARS.ready() and EARS.unpack() else 'no  speech to text. Works without it: "words captions.srt", or "words <video> --script <text>" ' + ('(exact)' if U.find_spec('pocketsphinx') else '(rough: pip install pocketsphinx makes it exact)'))
     print('ok  video links' if U.find_spec('yt_dlp') else 'no  video links. Ask for the file'); print(f'ok  {room()} pieces at a time')
 
 if __name__ == '__main__':
@@ -1055,4 +1071,4 @@ if __name__ == '__main__':
     q = S.add_parser('font'); q.add_argument('family'); q.add_argument('--weight', type=int, default=700); q.add_argument('--italic', action='store_true'); q.add_argument('--style', required=True)
     q = S.add_parser('share'); q.add_argument('style'); q.add_argument('--out')
     q = S.add_parser('add'); q.add_argument('zip'); q.add_argument('--force', action='store_true')
-    CHOOSE.H.update(globals()); o = P.parse_args(); globals()['cmd_' + o.cmd](o)
+    CHOOSE.H.update(globals()); o = P.parse_args(); PATIENCE = getattr(o, 'seconds', None); globals()['cmd_' + o.cmd](o)

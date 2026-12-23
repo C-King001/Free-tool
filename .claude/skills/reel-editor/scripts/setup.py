@@ -6,10 +6,13 @@
 import importlib.util, os, shutil, subprocess, sys
 if sys.version_info < (3, 9): sys.exit('Python 3.9 or newer is needed: python.org/downloads')
 REEL = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'reel.py'); here = '--here' in sys.argv
-def pip(py, *what): return subprocess.run([py, '-m', 'pip', 'install', '-q', '--disable-pip-version-check', *what]).returncode == 0
+def pip(py, *what): return subprocess.run([py, '-m', 'pip', 'install', '-q', '--disable-pip-version-check', *(['--retries', '0', '--timeout', '8'] if here else []), *what], stderr=subprocess.DEVNULL if here else None).returncode == 0
 if here:
     py = sys.executable; need = [('numpy', 'numpy'), ('cv2', 'opencv-python-headless'), ('PIL', 'pillow')] + ([] if shutil.which('ffmpeg') else [('imageio_ffmpeg', 'imageio-ffmpeg')])
-    extra = [('faster_whisper', 'faster-whisper'), ('pocketsphinx', 'pocketsphinx'), ('yt_dlp', 'yt-dlp')]
+    sys.path.insert(0, os.path.dirname(REEL)); extra = [('yt_dlp', 'yt-dlp')]             # speech to text is in the skill: assets/ears
+    try: import ears; own = ears.ready()
+    except ImportError: own = os.path.isdir(os.path.join(os.path.dirname(REEL), '..', 'assets', 'ears'))
+    if not own: extra = [('faster_whisper', 'faster-whisper'), ('pocketsphinx', 'pocketsphinx')] + extra
     for mod, name in need + extra:
         if importlib.util.find_spec(mod): continue
         print(f'Adding {name}...', flush=True)
