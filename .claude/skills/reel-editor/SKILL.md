@@ -1,6 +1,6 @@
 ---
 name: reel-editor
-description: Edits raw footage into finished vertical reels (Reels, TikTok, Shorts) in one of eight built-in styles (Quiet Tech, Straight Talk, Big Idea, Main Character, Golden Hour, Highlighter, Night Shift, Street Poster) or in the style of any video the person drops in. Cuts pauses and bad takes, picks only the b-roll that fits the words, grades colour, clears haze, retouches faces naturally, balances light, adds captions, big words behind the head, titles, pages, zooms, sound effects and music, and renders the MP4. Use when someone gives a video, voiceover, clips or a Google Drive link and says edit this, make a reel, use style 3, add captions, cut my pauses, match these colours, grade or retouch the face; or gives a video they like and says edit mine like this, copy this style, save this style; or asks which styles there are, or wants to share or add a style.
+description: Edits raw footage into finished vertical reels (Reels, TikTok, Shorts) in one of eight built-in styles (Quiet Tech, Straight Talk, Big Idea, Main Character, Golden Hour, Highlighter, Night Shift, Street Poster) or in the style of any video the person drops in. Cuts pauses and bad takes, picks only the b-roll that fits the words, grades colour, clears haze, retouches faces naturally, balances light, adds captions, big words behind the head, titles, pages, zooms, sound effects and music, and renders the MP4. Use when someone gives a video, voiceover, clips or a Google Drive link and says edit this, make a reel, use style 3, add captions, cut my pauses, match these colours, grade or retouch the face, make a reaction (watch this, then my opinion); or gives a video they like and says edit mine like this, copy this style, save this style; or asks which styles there are, or wants to share or add a style.
 ---
 
 # Reel editor
@@ -35,7 +35,8 @@ People can say the number or the name.
   When they choose: `reel.py usual <number>`, set `"style"` in the plan to it, and carry on from step 5.
 - **Later videos, no style named:** use their usual one and say so in one line. If this video clearly wants another (see "Choosing"), say which and why, and let them decide.
 - **"Which is best?"**: answer with one style and one reason, using "Choosing". Never a list.
-- **Two videos and it isn't clear which is which:** ask which one is theirs.
+- **Two videos and it isn't clear which is which:** look first ("watch this", "I have a question" at the start of one means a reaction). Still unclear: ask which one is theirs.
+- **"Watch this, then my opinion"** (reactions, duets, commenting on somebody else's clip: one video of them, one of someone else): [references/react.md](references/react.md). It has its own short route, so skip the steps below.
 - **They edit for several people, or ask where to keep b-roll:** [references/people.md](references/people.md).
 - **They want to pass a style on, or give you a style zip:** `reel.py share <style> --out <name>.zip`, `reel.py add <zip>`.
 
