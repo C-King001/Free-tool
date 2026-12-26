@@ -29,7 +29,7 @@ try:
     import cv2, numpy as np
     from PIL import Image, ImageDraw, ImageFont, ImageFilter, ImageOps
 except ImportError as e: die(f'{e.name} is not installed. Run setup.py first, then use the Python it prints.')
-sys.path.insert(0, HERE); import sfx as SFX, looks as LOOKS, colour as COLOUR, choose as CHOOSE, ears as EARS
+sys.path.insert(0, HERE); import sfx as SFX, looks as LOOKS, colour as COLOUR, choose as CHOOSE, ears as EARS, skin as SKIN
 SR = 48000
 
 def ffmpeg():
@@ -420,8 +420,10 @@ def apply_grade(fr, lut, sat):
 
 def colour_lut(c):
     """correction first: exposure (stops), warmth, tint, blacks, shadows, contrast. All 0 = untouched. Returns a table and a saturation"""
-    bad = set(c) - {'exposure', 'warmth', 'tint', 'blacks', 'whites', 'shadows', 'contrast', 'sat'}
-    if bad: die(f"colour: no setting {', '.join(bad)} (exposure, warmth, tint, blacks, whites, shadows, contrast, sat)")
+    bad = set(c) - {'exposure', 'warmth', 'tint', 'blacks', 'whites', 'shadows', 'contrast', 'sat', 'haze', 'face'}
+    if bad: die(f"colour: no setting {', '.join(bad)} (exposure, warmth, tint, blacks, whites, shadows, contrast, sat, haze, face)")
+    for k in ('haze', 'face'):
+        if not 0 <= c.get(k, 0) <= 1: die(f'colour: {k} goes from 0 to 1')
     x = np.linspace(0, 1, 256); w, t = c.get('warmth', 0), c.get('tint', 0); g = np.array([1 + .25 * w + .06 * t, 1 - .12 * t, 1 - .25 * w + .06 * t]); g /= g @ [.2126, .7152, .0722]; lut = np.zeros((256, 1, 3), np.uint8); sm = lambda v: v * v * (3 - 2 * v)
     for i in range(3):
         y = np.clip((x - c.get('blacks', 0)) / max(.05, 1 - c.get('blacks', 0) - c.get('whites', 0)), 0, 1); l = y ** 2.2 * g[i] * 2 ** c.get('exposure', 0)
@@ -447,7 +449,7 @@ class Reader:
     def __init__(s, path, box):
         s.c = cv2.VideoCapture(sdr(path))
         if not s.c.isOpened(): die(f'cannot open {path}')
-        s.fps = s.c.get(cv2.CAP_PROP_FPS) or 30; s.i = -1; s.fr = None; s.img = None; s.box = box; s.path = path
+        s.fps = s.c.get(cv2.CAP_PROP_FPS) or 30; s.length = max(0, s.c.get(cv2.CAP_PROP_FRAME_COUNT) / s.fps - .08) or 1e9; s.i = -1; s.fr = None; s.img = None; s.box = box; s.path = path
     def at(s, t):
         n = max(0, int(round(t * s.fps)))
         if s.i > n or n - s.i > 90: s.c.set(cv2.CAP_PROP_POS_FRAMES, n); s.i = n - 1
@@ -479,11 +481,54 @@ def frame_to(fr, W, H, zoom, cx, cy, fit):
 
 class Renderer:
     def __init__(s, plan):
-        s.p = plan; s.st = plan.st; s.src = {}; s.cache = {}; s.trk = {}; s.safe = {}; s.scout = None; s.cut = None; s.hidden = {}
+        s.p = plan; s.st = plan.st; s.src = {}; s.cache = {}; s.trk = {}; s.safe = {}; s.scout = None; s.cut = None; s.hidden = {}; s.where = {}; s.lamp = None
         s.W, s.H, s.u = plan.W, plan.H, plan.u
         for t in plan.p.get('titles', []) + plan.p.get('popups', []): t.setdefault('to', plan.shot(t['at'])['end'])
+    def settings(s, x): c = x.get('colour'); return s.p.p.get('colour', {}).get(x['src'], {}) if c is None else c
+    def trace(s, src):
+        """where the face goes in one recording"""
+        if src not in s.where:
+            f = os.path.abspath(s.p.f(s.p.p['voice'] if src == 'voice' else src)); st = os.stat(f); d = os.path.join(os.path.expanduser('~'), '.reel-editor', 'cache'); os.makedirs(d, exist_ok=True)
+            s.where[src] = SKIN.Track(f, os.path.join(d, hashlib.sha1(f'{f}{st.st_size}{st.st_mtime_ns}face1'.encode()).hexdigest()[:16] + '.face.json'), os.path.join(ROOT, 'assets', 'models', 'yunet.onnx'), lambda: Reader(f, None))
+        return s.where[src]
+    def tone(s, src, hz):
+        """this person's own skin, from up to 12 moments of the recording"""
+        T = s.trace(src); k = f'tone {hz:g}'
+        if k not in T.saved:
+            V = []
+            for fr in stills(s.p, src, [t + d for t in sources(s.p)[src] for d in (0, .4)], 12):
+                fr = SKIN.haze(fr, hz) if hz else fr; q = T.look(fr); v = SKIN.tone_of(fr, SKIN.scale(q, fr.shape[1], fr.shape[0])) if q else None
+                if v: V.append(v)
+            T.saved[k] = [round(float(v), 2) for v in np.median(V, 0)] if V else None; tmp = f'{T.store}.{os.getpid()}'; json.dump(T.saved, open(tmp, 'w')); os.replace(tmp, T.store)
+        return T.saved[k]
+    def clean(s, x, fr, t=None, zoom=1):
+        """haze off, face evened, on the recording itself. t: the moment in the recording (none: look at this one picture)"""
+        c = s.settings(x); hz, fc = c.get('haze', 0), c.get('face', 0)
+        if not (hz or fc): return fr
+        h, w = fr.shape[:2]; b = max(s.W / w, s.H / h) * 1.3 * max(1, zoom)
+        if b < .95: fr = cv2.resize(fr, (round(w * b), round(h * b)), interpolation=cv2.INTER_AREA)
+        if hz: fr = SKIN.haze(fr, hz)
+        if fc and hasattr(cv2, 'FaceDetectorYN'):
+            T = s.trace(x["src"]); q = T.look(fr) if t is None else T.at(t); q = (q + [1]) if t is None and q else q; tn = s.tone(x['src'], hz) if q is not None else None
+            if tn: fr = SKIN.retouch(fr, SKIN.scale(q, fr.shape[1], fr.shape[0]), tn, fc)
+        return fr
+    def lit(s, x, fr, t, T, z, cx, cy):
+        """light on this shot"""
+        g = x.get('light', s.p.p.get('light')) or {}; bad = set(g) - {'back', 'key', 'rim', 'color', 'at'}
+        if bad: die(f"shot at {x['at']}: light has back, key, rim, color and at, not {', '.join(bad)}")
+        k = 1 if g.get('at') is None else ease((t - x['at'] - g['at']) / .35)
+        if not any(g.get(v) for v in ('back', 'key', 'rim')) or k <= 0: return fr
+        if any(not 0 <= g.get(v, 0) <= 1 for v in ('back', 'key', 'rim')): die(f"shot at {x['at']}: light goes from 0 to 1")
+        q = None; R = s.reader(x)
+        if isinstance(R, Reader) and x.get('fit', 'cover') == 'cover' and hasattr(cv2, 'FaceDetectorYN'):
+            q = s.trace(x["src"]).at(T)
+            if q is not None:                                  # the same crop frame_to makes
+                h, w = R.at(T).shape[:2]; H, W = fr.shape[:2]; m = max(W / w, H / h) * z; vw, vh = W / m, H / m; q = SKIN.scale(q, w, h); q[0:2] -= [min(max(cx * w - vw / 2, 0), w - vw), min(max(cy * h - vh / 2, 0), h - vh)]; q[:4] *= m
+        i = (id(x), round(t * s.p.fps) // 2)
+        if s.lamp is None or s.lamp[0] != i: s.lamp = (i, subject(fr))
+        return SKIN.light(fr, s.lamp[1], q, {v: g.get(v, 0) * k for v in ('back', 'key', 'rim')}, rgb(g.get('color', '#FFC46E')))
     def correct(s, x, fr):
-        c = x.get('colour'); every = s.p.p.get('colour', {}); c = every.get(x['src'], {}) if c is None else c
+        c = s.settings(x)
         if not c: return fr
         k = ('col', json.dumps(c, sort_keys=True))
         if k not in s.cache: s.cache[k] = colour_lut(c)
@@ -534,10 +579,10 @@ class Renderer:
             e = ease((q - x.get('move_at', 0)) / M['punch_s']); z *= 1 + M['punch'] * (e if mv == 'punch' else 1 - e)
         elif mv != 'none': die(f"shot at {x['at']}: no move '{mv}' (none, push, pull, punch, punch_out)")
         wd = x.get('frame', s.p.p.get('frame', s.st.get('frame'))); W, H = (round(wd['box'][2] * s.W), round(wd['box'][3] * s.H)) if wd else (s.W, s.H)
-        fr = frame_to(s.reader(x).at(T), W, H, z, cx, cy, x.get('fit', 'cover')); fr = s.correct(x, fr)
+        fr = s.reader(x).at(T); fr = s.clean(x, fr, T, z) if isinstance(s.reader(x), Reader) else fr; fr = frame_to(fr, W, H, z, cx, cy, x.get('fit', 'cover')); fr = s.correct(x, fr)
         fr, g = s.look(x, fr)
         if x.get('look'): fr = LOOKS.tint(fr, x['look'])
-        fr = LOOKS.film(s, fr, s.st['grade'], g)
+        fr = LOOKS.film(s, fr, s.st['grade'], g); fr = s.lit(x, fr, t, T, z, cx, cy)
         if blur: fr = cv2.GaussianBlur(fr, (0, 0), blur * s.u)
         if wd:                                               # the video sits in a window on a plain background
             k = ('win', id(x))
@@ -729,6 +774,8 @@ class Renderer:
             d = t - near['at']; how = near['enter']
             if how == 'invert' and -1.5 / s.p.fps < d < 1.5 / s.p.fps: fr = 255 - fr
             if how == 'soft' and abs(d) < .2: b = 26 * s.u * (1 - abs(d) / .2); fr = cv2.GaussianBlur(cv2.resize(fr, None, fx=.25, fy=.25, interpolation=cv2.INTER_AREA), (0, 0), max(.1, b / 4)); fr = cv2.resize(fr, (s.W, s.H), interpolation=cv2.INTER_CUBIC)
+        for e in s.p.p.get('bursts', []):                    # a quick wash of light on a strong word
+            if 0 <= t - e['at'] + 1e-6 < .6: fr = SKIN.burst(fr, min(.5, e.get('k', .15)) * math.exp(-8 * (t - e['at'])), rgb(e.get('color', '#FFECC8')))
         s.raw = fr
         now = lambda k: [e for e in s.p.p.get(k, []) if e['at'] <= t + 1e-6 < e.get('to', e['at'] + s.st['flash']['s'])]
         tis, fl = now('titles'), now('flashes'); mo = [m for m in s.p.moments if m['at'] <= t + 1e-6 < m['to']]; mk = [m for m in s.p.p.get('marks', []) if m['at'] <= t + 1e-6 < m.get('to', x['end'])]; mask = s.person(fr, t) if any(not e.get('box') and not e.get('whole') for e in fl) or any(i.get('behind') for i in tis + mo + mk) else None
@@ -816,6 +863,22 @@ def mix(p, out):
         env = np.minimum(1, np.minimum(np.arange(n) / (.3 * SR), (n - np.arange(n)) / (1.2 * SR))); lay((s * env).astype(np.float32), 0, .1 * db(m['music_db'] + mu.get('gain', 0)))
     y = np.tanh(y * .9) if np.abs(y).max() > 1 else y
     with wave.open(out, 'wb') as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((np.clip(y, -1, 1) * 32767).astype('<i2').tobytes())
+def find_faces(p, limit=None):
+    """before drawing in pieces: follow the face through every recording that needs it. Saved as it goes"""
+    if not hasattr(cv2, 'FaceDetectorYN'): return True
+    R = Renderer(p); t0 = time.time(); told = False
+    for x in p.shots:
+        if x.get('src') is None or is_pic(x['src']): continue
+        c = R.settings(x); need = c.get('face') or x.get('light', p.p.get('light'))
+        if not need: continue
+        ts = [p.src_time(t) for t in np.arange(x['at'], x['end'], .5)] + [p.src_time(x['end'] - .01)] if x['src'] == 'voice' else [x.get('in', 0), x.get('in', 0) + (x['end'] - x['at']) * x.get('speed', 1)]; T = R.trace(x["src"])
+        for b in range(max(0, int(min(ts) / T.S)), int(max(ts) / T.S) + 1) if x['src'] != 'voice' else sorted({int(t / T.S) for t in ts}):
+            if str(b) in T.saved: continue
+            if not told: print('following the face through the recording (once)', flush=True); told = True
+            T.block(b)
+            if limit and time.time() - t0 > limit: return False
+        if c.get('face'): R.tone(x['src'], c.get('haze', 0))
+    return True
 def pieces(p):
     """places where the video can be split without anyone seeing it: no words, title or effect is halfway through"""
     n = int(round(p.dur * p.fps)); busy = [(c['a'], c['b']) for c in p.caps] + [(m['at'], m['to']) for m in p.moments]
@@ -856,6 +919,7 @@ def cmd_render(o):
     if not (os.path.exists(os.path.join(d, 'key')) and open(os.path.join(d, 'key')).read() == key):   # the plan changed: start over
         for f in glob.glob(os.path.join(d, '*.mp4')): os.remove(f)
         os.makedirs(d, exist_ok=True); open(os.path.join(d, 'key'), 'w').write(key)
+    if not find_faces(p, o.seconds): print('NOT FINISHED (0%). Run the same command again to carry on.'); return
     todo = [(k, a, b) for k, (a, b) in enumerate(P) if not os.path.exists(os.path.join(d, f'{k:04d}.mp4'))]; todo.sort(key=lambda v: v[1] - v[2]); live = []; jobs = o.jobs or room(); env = dict(os.environ, OMP_NUM_THREADS='1', REEL_THREADS='1')
     print(f'{p.dur:.0f} s of video in {len(P)} pieces, {jobs} at a time' + (f', {len(P) - len(todo)} already done' if len(todo) < len(P) else ''), flush=True)
     try:
@@ -977,7 +1041,7 @@ def stills(p, src, ts, n):
     R = Reader(f, None); ts = sorted(ts); F = [R.at(t).copy() for t in ts[::max(1, math.ceil(len(ts) / n))][:n]]; R.c.release(); return F
 def gauge(F, c):
     """what the corrected picture is like, in numbers"""
-    lut = colour_lut(c); return dict(COLOUR.measure([apply_grade(cv2.resize(f, None, fx=min(1, 640 / max(f.shape[:2])), fy=min(1, 640 / max(f.shape[:2])), interpolation=cv2.INTER_AREA), *lut) for f in F], face) or dict(screen=True), colour=c)
+    lut = colour_lut(c); hz = c.get('haze', 0); air = (lambda f: SKIN.haze(f, hz)) if hz else (lambda f: f); return dict(COLOUR.measure([apply_grade(air(cv2.resize(f, None, fx=min(1, 640 / max(f.shape[:2])), fy=min(1, 640 / max(f.shape[:2])), interpolation=cv2.INTER_AREA)), *lut) for f in F], face) or dict(screen=True), colour=c)
 def settle(path, raw):
     """measures recordings that are new, or whose correction changed"""
     p = Plan(path); D = raw.get('colour', {}); M = raw.setdefault('measured', {}); new = 0
@@ -1002,8 +1066,8 @@ def cmd_colour(o):
         M[src] = gauge(F[src], D.get(src, {}))
     json.dump(raw, open(o.plan, 'w', encoding='utf8'), ensure_ascii=False, indent=1); R = Renderer(Plan(o.plan))
     for n, src in enumerate(T):
-        x = dict(src=src); f3 = F[src][::max(1, len(F[src]) // 4)][:4]; rows = []
-        for fn in (lambda f: f, lambda f: R.correct(x, f), lambda f: R.look(x, R.correct(x, f))[0]): rows.append(np.hstack([cv2.resize(np.ascontiguousarray(fn(f)), (int(480 * f.shape[1] / f.shape[0]), 480), interpolation=cv2.INTER_AREA) for f in f3]))
+        x = dict(src=src); tidy = (lambda f: f) if is_pic(p.f(src)) else (lambda f: R.clean(x, f)); f3 = F[src][::max(1, len(F[src]) // 4)][:4]; rows = []
+        for fn in (lambda f: f, lambda f: R.correct(x, tidy(f)), lambda f: R.look(x, R.correct(x, tidy(f)))[0]): rows.append(np.hstack([cv2.resize(np.ascontiguousarray(fn(f)), (int(480 * f.shape[1] / f.shape[0]), 480), interpolation=cv2.INTER_AREA) for f in f3]))
         f = os.path.join(out, f'{n + 1:02d}_' + re.sub(r'\W+', '_', os.path.splitext(os.path.basename(src))[0]) + '.jpg'); cv2.imwrite(f, cv2.cvtColor(np.vstack(rows), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 93])
         print(f'{src}: {json.dumps(D.get(src, {}))}' + ('  (a screen or graphic: left alone)' if M[src].get('screen') else '') + f'\n  as filmed / corrected / with the look: {f}')
     print('written into the plan')

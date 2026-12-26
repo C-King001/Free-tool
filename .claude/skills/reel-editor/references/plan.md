@@ -43,6 +43,7 @@ Paths are relative to the plan. **Every `at` and `to` is in seconds on the final
 - **popups:** a phone notification, or `{"kind": "search", "text": "random fade-in", "at": 4, "to": 6, "y": 0.3, "w": 0.52}` for a search bar that types.
 - **sfx:** `whoosh click pop notify typing riser flash flicker`, or a file. A whoosh peaks and a riser ends at `at`. `len` in seconds, `gain` in dB.
 - **music:** sits well under the voice; `gain` moves it.
+- **light, bursts:** `"light": {"back": 0.4, "key": 0.4, "rim": 0.4, "color": "#FFC46E"}` on a shot or the plan, `"bursts": [{"at": 2.4}]`: see colour.md, part 4. `haze` and `face` (clear the glow, even the face) go in `colour`.
 - **colour:** correction per recording, **look** and **lut:** see [colour.md](colour.md). **voice_sound:** a cleaned sound file used in place of the recording's own sound (same timing). **fps:** set by `draft` from the recording.
 - **titles, extra:** `cursor: true` shows a typing cursor with `in: "type"`; a line's `box: {"color": "#FBF7A0", "pad": 0.2}` puts a strip behind it; `stars: [[x, y, size], ...]` and `star_color` add stars.
 - **override:** change style numbers for this video only: `"override": {"caption": {"size": 52}}`. Card colour per card: `"color": "#..."`.

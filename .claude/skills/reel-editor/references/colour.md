@@ -28,8 +28,23 @@ Order: good file, then correction, then (maybe) a look. A look on an uncorrected
 | `contrast` | depth | 0.05 to 0.2 |
 | `warmth` / `tint` | minus is cooler / minus is greener | -0.2 to 0.2 |
 | `sat` | colour strength | -0.1 to 0.15 |
+| `haze` | clears the milky glow of a smudged lens or low sun, and sharpens soft footage a little | 0.4 to 0.8 when there is haze, otherwise leave it out |
+| `face` | evens the light and colour on the face, softens blemishes and shine | 0.4 to 0.6 light, 0.7 to 0.85 clear |
 
 A shot can have its own `colour`. Judge in this order: is the black of the hair and clothes really black; does something white look white; does the skin look like that person. **Don't lighten anyone's skin**: light the face with `shadows` only until the eyes are clear. All clips should look like the same day.
+
+### Haze
+
+Signs: a glow around white things, grey instead of black, everything a bit milky, often outdoors against the light. `"haze": 0.7`, then `colour plan.json` (without `--auto`) and compare the rows. A clean picture doesn't need it: it only gets harder. Lower `blacks` when you use it, both do some of the same job. Tell them to wipe the lens next time.
+
+### Faces
+
+- **When:** they ask ("make the face nicer", "grade the face", "retouch"), or hard sun leaves half the face dark, orange or shiny. Otherwise offer it in one line and leave it off. Always tell them when it is on.
+- **How far:** start at 0.5. A friend should say "good light", not "filter".
+- **What it does:** evens patchy light and colour towards **that person's own** middle tone (measured from their recording), calms spots, shine and bright eyelids, clears the eyes a little. **What it never does:** lighten or recolour skin, change the shape of a face, or take away pores, beards, moles or glasses. Don't promise those.
+- It follows the biggest face and fades out when somebody turns to the side or is far away. It works in b-roll too (`"clips/me.mp4": {"face": 0.5}`).
+- **Check** close up (`preview --at` on 3 or 4 moments, one with a turned head): eyes sharp, beard dark, no patch at the hairline, no colour on the wall beside the face.
+- The first time, it follows the face through the recording once. Rendering takes longer than without.
 
 ## 3. The look
 
@@ -42,4 +57,20 @@ Each built-in style carries a `look`: numbers measured from the videos it was le
 - **A `.cube` file** from another app or a colour skill: `"lut": "warm.cube"` in the plan; `grade` sets how much. It replaces the style's look. Skin follows it only a little, on purpose.
 - It changes colour, not light. A bright day can become a darker, cooler day, not a night.
 
-Judge it like this: cover the captions, compare the last two rows. Is the face still that person? Is the black still black? Does it feel like the style? If someone says it looks blurry, foggy or filtered: `grade` 0.3 or 0, check `blacks`, and compare a still with the original side by side.
+## 4. Light on a scene
+
+When big words, pages and effects come in, the person should still lead, and look as if they belong there. On a shot, or for the whole plan:
+
+```json
+{"at": 4.2, "src": "voice", "light": {"back": 0.4, "key": 0.4, "rim": 0.4, "color": "#FFC46E"}}
+```
+
+- `back`: the background gets deeper and richer, so the person and the words stand out. `key`: a soft warm light on the face. `rim`: coloured light on the shoulders, in `color`; take the colour of the page, sign or graphic next to them. All 0 to 1; 0.3 to 0.5 is plenty. `at`: seconds into the shot when it fades in (leave it out: from the first frame).
+- `"bursts": [{"at": 2.4, "color": "#FFECC8", "k": 0.15}]` in the plan: a quick wash of light on one strong word or drop. One or two in a video.
+- Start it on the shot where the extras start, not from the first second: the change is what people feel.
+- It needs one clear person in the picture. If the edge of the background flickers around moving hands, lower `back`.
+- `key` makes the face a little brighter, as a lamp would. 0.3 or less on someone who is already well lit.
+
+## 5. Judging the look
+
+Cover the captions, compare the last two rows. Is the face still that person? Is the black still black? Does it feel like the style? If someone says it looks blurry, foggy or filtered: `grade` 0.3 or 0, check `blacks`, and compare a still with the original side by side.
