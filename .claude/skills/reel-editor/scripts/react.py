@@ -258,7 +258,11 @@ def cleaned(path):
     if v is None: die('the recording of the person has no speech in it')
     r = subprocess.run([E.FF, '-v', 'error', '-f', 'f32le', '-ar', str(SR), '-ac', '1', '-i', '-', '-af', f'volume={-19 - v:.1f}dB,highpass=f=80,afftdn=nr=10:nf=-48,equalizer=f=250:t=q:w=1:g=-1.5,equalizer=f=3500:t=q:w=1:g=2,acompressor=threshold=-20dB:ratio=3:attack=8:release=120:makeup=1.6,alimiter=limit=0.8:level=false', '-ar', str(SR), '-ac', '1', '-f', 'f32le', '-'], input=x.tobytes(), capture_output=True)
     if r.returncode: die('could not clean the voice: ' + r.stderr.decode(errors='replace')[-300:])
-    return np.frombuffer(r.stdout, np.float32).copy()
+    return level_with(x, np.frombuffer(r.stdout, np.float32))
+def level_with(x, y):
+    """the cleaning filters answer a little late (about 35 ms): find out how much and take it away, so the voice stays on the lips"""
+    n = min(len(x), len(y), 40 * SR); m = 1 << int(np.ceil(np.log2(2 * n))); q = np.fft.irfft(np.fft.rfft(y[:n], m) * np.conj(np.fft.rfft(x[:n], m)), m); d = int(np.argmax(np.abs(q[:SR // 5])))
+    return np.concatenate([y[d:], np.zeros(d, np.float32)]).astype(np.float32)
 def mix(p, out):
     N = int(round(p.dur * SR)); y = np.zeros(N, np.float32); v = cleaned(p.f(p.p['me'])); c = E.audio(p.f(p.p['clip']))
     def put(x, at, g, fi=.012, fo=.012):
